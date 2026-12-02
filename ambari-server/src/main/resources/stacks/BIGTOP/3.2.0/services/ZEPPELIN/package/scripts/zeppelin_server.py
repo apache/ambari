@@ -20,8 +20,10 @@ limitations under the License.
 
 from contextlib import nullcontext
 import hashlib
+import json
 import os
 import re
+from urllib.parse import unquote, urlsplit
 
 from resource_management.core import shell, sudo
 from resource_management.core.exceptions import ComponentIsNotRunning, Fail
@@ -99,6 +101,53 @@ def validate_shiro_ini_content(content):
   if "anon" in filters or "authc" not in filters:
     raise Fail("Zeppelin Shiro /** rule must require authc and must not allow anon")
   return content
+
+
+def local_interpreter_directory(params):
+  configured = params.config.get("configurations", {}).get("zeppelin-site", {}).get(
+    "zeppelin.config.fs.dir"
+  )
+  if not isinstance(configured, str) or not configured.lower().startswith("file:"):
+    return None
+  try:
+    uri = urlsplit(configured)
+  except ValueError as error:
+    raise Fail("Zeppelin local config storage requires a valid file URI") from error
+  if (
+    not configured.startswith("file://")
+    or uri.netloc
+    or uri.query
+    or uri.fragment
+  ):
+    raise Fail("Zeppelin local config storage requires file:///absolute/directory")
+  path = unquote(uri.path)
+  if not os.path.isabs(path) or any(character in path for character in ("\x00", "\n", "\r")):
+    raise Fail("Zeppelin local config storage requires an absolute directory")
+  path = os.path.normpath(path)
+  protected = {"/", "/etc", "/usr", "/var", "/var/lib", "/opt", "/tmp", "/home", "/run", "/var/run", "/bin", "/sbin", "/lib", "/lib64"}
+  if (
+    os.path.realpath(path) in protected
+    or os.path.realpath(path) == os.path.realpath(params.zeppelin_conf_dir)
+    or os.path.islink(path)
+    or (os.path.lexists(path) and not os.path.isdir(path))
+  ):
+    raise Fail("Zeppelin local config storage must be a dedicated real state directory")
+  return path
+
+
+def read_interpreter_configuration(path):
+  try:
+    result = json.loads(sudo.read_file(path))
+  except (TypeError, ValueError) as error:
+    raise Fail("Zeppelin interpreter configuration must contain valid JSON") from error
+  if (
+    not isinstance(result, dict)
+    or not isinstance(result.get("interpreterSettings"), dict)
+    or any(not isinstance(setting, dict) or not isinstance(setting.get("properties"), dict)
+           for setting in result["interpreterSettings"].values())
+  ):
+    raise Fail("Zeppelin interpreter configuration requires an interpreterSettings object")
+  return result
 
 
 class ZeppelinServer(Script):
@@ -352,7 +401,7 @@ class ZeppelinServer(Script):
         )
         params.HdfsResource(None, action="execute")
 
-    if not os.path.exists(params.zeppelin_conf_dir + "/interpreter.json"):
+    if not os.path.exists(self.interpreter_config_path(params)):
       self.create_interpreter_json()
 
     if params.zeppelin_interpreter_config_upgrade:
@@ -465,6 +514,25 @@ class ZeppelinServer(Script):
   def get_zeppelin_conf_fs(self, params):
     return self.get_zeppelin_conf_fs_directory(params) + "/interpreter.json"
 
+  def interpreter_config_path(self, params, prepare=False):
+    directory = local_interpreter_directory(params)
+    local = directory is not None
+    if not local:
+      directory = params.zeppelin_conf_dir
+    path = os.path.join(directory, "interpreter.json")
+    if local and os.path.islink(path):
+      raise Fail("Zeppelin local interpreter configuration must not be a symbolic link")
+    if directory is not None:
+      if local and prepare:
+        Directory(
+          directory,
+          owner=params.zeppelin_user,
+          group=params.zeppelin_group,
+          mode=0o750,
+          create_parents=True,
+        )
+    return path
+
   def call_hdfs(self, params, arguments, as_user):
     cache_context = nullcontext(None)
     if params.security_enabled:
@@ -547,16 +615,13 @@ class ZeppelinServer(Script):
     import json
 
     self.load_interpreter_from_hdfs(params)
-    interpreter_config = os.path.join(params.zeppelin_conf_dir, "interpreter.json")
-    config_content = sudo.read_file(interpreter_config)
-    config_data = json.loads(config_content)
-    return config_data
+    return read_interpreter_configuration(self.interpreter_config_path(params))
 
   def set_interpreter_settings(self, config_data):
     import params
     import json
 
-    interpreter_config = os.path.join(params.zeppelin_conf_dir, "interpreter.json")
+    interpreter_config = self.interpreter_config_path(params, prepare=True)
     File(
       interpreter_config,
       group=params.zeppelin_group,
@@ -995,9 +1060,14 @@ class ZeppelinServer(Script):
     import params
 
     if not self.load_interpreter_from_hdfs(params):
-      interpreter_json = interpreter_json_template.template
+      interpreter_config = self.interpreter_config_path(params, prepare=True)
+      legacy_config = os.path.join(params.zeppelin_conf_dir, "interpreter.json")
+      if interpreter_config != legacy_config and os.path.isfile(legacy_config):
+        interpreter_json = json.dumps(read_interpreter_configuration(legacy_config), indent=2)
+      else:
+        interpreter_json = interpreter_json_template.template
       File(
-        format("{params.zeppelin_conf_dir}/interpreter.json"),
+        interpreter_config,
         content=interpreter_json,
         owner=params.zeppelin_user,
         group=params.zeppelin_group,
@@ -1009,7 +1079,7 @@ class ZeppelinServer(Script):
           self.get_zeppelin_conf_fs(params),
           type="file",
           action="create_on_execute",
-          source=format("{params.zeppelin_conf_dir}/interpreter.json"),
+          source=interpreter_config,
           owner=params.zeppelin_user,
           recursive_chown=True,
           recursive_chmod=True,
