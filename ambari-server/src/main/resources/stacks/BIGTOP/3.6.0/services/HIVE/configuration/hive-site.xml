@@ -24,10 +24,12 @@
     <name>metastore.metrics.reporters</name>
     <value>json,jmx</value>
     <description>Use Hive 4's native JSON and JMX reporters.</description>
+    <on-ambari-upgrade add="false" />
   </property>
   <property>
     <name>hive.service.metrics.reporter</name>
     <value>JSON_FILE,JMX</value>
     <description>Retain JSON and JMX metrics without the incompatible unshaded Hadoop2 reporter.</description>
+    <on-ambari-upgrade add="false" />
   </property>
 </configuration>
