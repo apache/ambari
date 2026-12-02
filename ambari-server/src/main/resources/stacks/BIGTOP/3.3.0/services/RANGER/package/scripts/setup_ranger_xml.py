@@ -86,6 +86,13 @@ def setup_ranger_admin(upgrade_type=None):
     mode=0o750,
     create_parents=True,
   )
+  Directory(
+    os.path.join(ranger_home, "ews", "work"),
+    owner=params.unix_user,
+    group=params.unix_group,
+    mode=0o750,
+    create_parents=True,
+  )
 
   copy_jdbc_connector(ranger_home)
 
