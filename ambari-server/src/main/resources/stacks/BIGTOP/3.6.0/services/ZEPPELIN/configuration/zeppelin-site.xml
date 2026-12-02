@@ -20,5 +20,6 @@ under the License.
     <name>zeppelin.config.fs.dir</name>
     <value>file:///var/lib/zeppelin/config</value>
     <description>Keep mutable interpreter settings in a writable local state directory, independently of notebook storage and managed configuration files.</description>
+    <on-ambari-upgrade add="false" />
   </property>
 </configuration>
