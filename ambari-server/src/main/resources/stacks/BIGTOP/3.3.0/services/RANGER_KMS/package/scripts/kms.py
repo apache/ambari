@@ -41,6 +41,7 @@ from resource_management.libraries.functions.generate_logfeeder_input_config imp
 )
 from resource_management.libraries.functions.ranger_functions import Rangeradmin
 from resource_management.libraries.functions.ranger_functions_v2 import RangeradminV2
+from resource_management.libraries.functions.ranger_admin_client import RangerAdminClient
 from ambari_commons.credential_store_helper import (
   create_password_in_credential_store,
 )
@@ -838,9 +839,13 @@ def check_ranger_service():
   ambari_username_password_for_ranger = format(
     "{ambari_ranger_admin}:{ambari_ranger_password}"
   )
-  response_code = ranger_adm_obj.check_ranger_login_http(policymgr_mgr_url)
+  identity = RangerAdminClient(policymgr_mgr_url).profile(
+    params.admin_uname, params.admin_password
+  )
+  if identity is None:
+    raise Fail("Configured Ranger Admin credentials do not authenticate")
 
-  if response_code is not None and response_code == 200:
+  if identity is not None:
     user_resp_code = ranger_adm_obj.create_ambari_admin_user(
       params.ambari_ranger_admin,
       params.ambari_ranger_password,
