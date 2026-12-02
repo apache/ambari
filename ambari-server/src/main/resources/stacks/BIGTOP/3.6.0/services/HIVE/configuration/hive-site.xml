@@ -31,4 +31,3 @@
     <description>Retain JSON and JMX metrics without the incompatible unshaded Hadoop2 reporter.</description>
   </property>
 </configuration>
-

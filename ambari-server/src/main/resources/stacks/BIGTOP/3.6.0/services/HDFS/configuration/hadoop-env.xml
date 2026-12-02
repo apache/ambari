@@ -154,13 +154,13 @@ export HADOOP_LIBEXEC_DIR={{hadoop_libexec_dir}}
 export JAVA_LIBRARY_PATH=${JAVA_LIBRARY_PATH}:{{hadoop_lib_home}}/native
 
 {% if is_datanode_max_locked_memory_set %}
-# Fix temporary bug, when ulimit from conf files is not picked up, without full relogin. 
-# Makes sense to fix only when runing DN as root 
+# Fix temporary bug, when ulimit from conf files is not picked up, without full relogin.
+# Makes sense to fix only when runing DN as root
 if [ "$command" == "datanode" ] &amp;&amp; [ "$EUID" -eq 0 ] &amp;&amp; [ -n "$HADOOP_SECURE_DN_USER" ]; then
   ulimit -l {{datanode_max_locked_memory}}
 fi
 {% endif %}
-    
+
 export HDFS_DATANODE_OPTS="${HADOOP_DATANODE_OPTS}"
 </value>
     <value-attributes>
@@ -169,4 +169,3 @@ export HDFS_DATANODE_OPTS="${HADOOP_DATANODE_OPTS}"
     <on-ambari-upgrade add="true" />
   </property>
 </configuration>
-

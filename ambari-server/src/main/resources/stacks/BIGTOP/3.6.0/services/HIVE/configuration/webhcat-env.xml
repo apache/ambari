@@ -45,7 +45,7 @@ export CONSOLE_LOG={{templeton_console_log_shell}}
 
 # Set HADOOP_HOME to point to a specific hadoop install directory
 export HADOOP_HOME=${HADOOP_HOME:-{{hadoop_home_shell}}}
-    
+
 export HADOOP_OPTS="${HADOOP_OPTS} -Xbootclasspath/a:{{stack_root}}/current/hadoop-client/lib/jsr311-api-1.1.1.jar"
 </value>
     <value-attributes>
@@ -54,4 +54,3 @@ export HADOOP_OPTS="${HADOOP_OPTS} -Xbootclasspath/a:{{stack_root}}/current/hado
     <on-ambari-upgrade add="true" />
   </property>
 </configuration>
-

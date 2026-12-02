@@ -35,4 +35,3 @@
     <on-ambari-upgrade add="true" />
   </property>
 </configuration>
-

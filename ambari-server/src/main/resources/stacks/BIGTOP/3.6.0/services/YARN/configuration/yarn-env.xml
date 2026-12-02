@@ -186,7 +186,7 @@
       export YARN_REGISTRYDNS_SECURE_USER={{yarn_user_shell}}
       export YARN_REGISTRYDNS_SECURE_EXTRA_OPTS="-jvm server"
       {% endif %}
-    
+
       # ATS HBase clients still require the unshaded protobuf API.
       export HADOOP_CLASSPATH="${HADOOP_CLASSPATH:+${HADOOP_CLASSPATH}:}{{stack_root}}/{{version}}/usr/lib/hbase/lib/protobuf-java-2.5.0.jar"
 </value>
@@ -196,4 +196,3 @@
     <on-ambari-upgrade add="false" />
   </property>
 </configuration>
-

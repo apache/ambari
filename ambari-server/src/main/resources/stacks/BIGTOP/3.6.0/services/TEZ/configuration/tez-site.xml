@@ -30,4 +30,3 @@
     <on-ambari-upgrade add="false" />
   </property>
 </configuration>
-

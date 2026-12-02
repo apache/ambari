@@ -363,4 +363,3 @@ historyserver.archive.fs.refresh-interval: {{historyserver_archive_fs_refresh_in
     <on-ambari-upgrade add="true" />
   </property>
 </configuration>
-
