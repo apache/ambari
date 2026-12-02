@@ -28,7 +28,7 @@ from resource_management.core.signal_utils import TerminateStrategy
 from resource_management.libraries.functions.format import format
 from resource_management.core.logger import Logger
 from ranger_service import ranger_service
-from ranger_process import check_process
+from ranger_process import check_process, rollback_started_process
 from resource_management.libraries.functions import solr_cloud_util
 from ambari_commons.constants import UPGRADE_TYPE_NON_ROLLING, UPGRADE_TYPE_ROLLING
 import upgrade
@@ -174,7 +174,20 @@ class RangerAdmin(Script):
       setup_ranger_xml.setup_ranger_audit_solr()
 
     setup_ranger_xml.update_password_configs()
-    ranger_service("ranger_admin")
+    started_identity = ranger_service("ranger_admin")
+    try:
+      if upgrade_type is None and params.stack_supports_ranger_setup_db_on_start:
+        self.change_bootstrap_passwords()
+    except Exception:
+      if started_identity is not None:
+        try:
+          rollback_started_process(
+            "ranger_admin", params.ranger_admin_pid_file, started_identity,
+            params.unix_user,
+          )
+        except Exception as error:
+          Logger.warning(f"Could not roll back Ranger Admin after password setup failure: {error}")
+      raise
 
   def status(self, env):
     import status_params
@@ -210,46 +223,42 @@ class RangerAdmin(Script):
     # set up java patches if we are not upgrading and setup_db is true
     if setup_db and upgrade_type is None:
       setup_ranger_xml.setup_java_patch()
-      if params.stack_supports_ranger_all_admin_change_default_password:
-        setup_ranger_xml.setup_ranger_all_admin_password_change(
-          params.admin_username,
-          params.upstream_bootstrap_admin_password,
-          params.admin_password,
-          params.rangerusersync_username,
-          params.upstream_bootstrap_rangerusersync_password,
-          params.rangerusersync_user_password,
-          params.rangertagsync_username,
-          params.upstream_bootstrap_rangertagsync_password,
-          params.rangertagsync_user_password,
-          params.keyadmin_username,
-          params.upstream_bootstrap_keyadmin_password,
-          params.keyadmin_user_password,
-        )
-      else:
-        # Updating password for Ranger Admin user
-        setup_ranger_xml.setup_ranger_admin_passwd_change(
-          params.admin_username,
-          params.admin_password,
-          params.upstream_bootstrap_admin_password,
-        )
-        # Updating password for Ranger Usersync user
-        setup_ranger_xml.setup_ranger_admin_passwd_change(
-          params.rangerusersync_username,
-          params.rangerusersync_user_password,
-          params.upstream_bootstrap_rangerusersync_password,
-        )
-        # Updating password for Ranger Tagsync user
-        setup_ranger_xml.setup_ranger_admin_passwd_change(
-          params.rangertagsync_username,
-          params.rangertagsync_user_password,
-          params.upstream_bootstrap_rangertagsync_password,
-        )
-        # Updating password for Ranger Keyadmin user
-        setup_ranger_xml.setup_ranger_admin_passwd_change(
-          params.keyadmin_username,
-          params.keyadmin_user_password,
-          params.upstream_bootstrap_keyadmin_password,
-        )
+
+  def change_bootstrap_passwords(self):
+    import params
+
+    if params.stack_supports_ranger_all_admin_change_default_password:
+      setup_ranger_xml.setup_ranger_all_admin_password_change(
+        params.admin_username,
+        params.upstream_bootstrap_admin_password,
+        params.admin_password,
+        params.rangerusersync_username,
+        params.upstream_bootstrap_rangerusersync_password,
+        params.rangerusersync_user_password,
+        params.rangertagsync_username,
+        params.upstream_bootstrap_rangertagsync_password,
+        params.rangertagsync_user_password,
+        params.keyadmin_username,
+        params.upstream_bootstrap_keyadmin_password,
+        params.keyadmin_user_password,
+      )
+    else:
+      setup_ranger_xml.setup_ranger_admin_passwd_change(
+        params.admin_username, params.admin_password,
+        params.upstream_bootstrap_admin_password,
+      )
+      setup_ranger_xml.setup_ranger_admin_passwd_change(
+        params.rangerusersync_username, params.rangerusersync_user_password,
+        params.upstream_bootstrap_rangerusersync_password,
+      )
+      setup_ranger_xml.setup_ranger_admin_passwd_change(
+        params.rangertagsync_username, params.rangertagsync_user_password,
+        params.upstream_bootstrap_rangertagsync_password,
+      )
+      setup_ranger_xml.setup_ranger_admin_passwd_change(
+        params.keyadmin_username, params.keyadmin_user_password,
+        params.upstream_bootstrap_keyadmin_password,
+      )
 
   def set_ru_rangeradmin_in_progress(self, upgrade_marker_file):
     config_dir = os.path.dirname(upgrade_marker_file)

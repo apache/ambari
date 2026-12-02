@@ -26,7 +26,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from resource_management.core.exceptions import Fail
 
@@ -275,6 +275,36 @@ class TestRangerBigtopProcess(unittest.TestCase):
       ("-Dproc_rangerusersync",),
     )
 
+  def test_password_setup_failure_rolls_back_only_a_newly_started_admin(self):
+    setup = SimpleNamespace(
+      validate_user_password=MagicMock(), update_password_configs=MagicMock()
+    )
+    params = SimpleNamespace(
+      stack_supports_ranger_setup_db_on_start=True,
+      stack_supports_infra_client=False,
+      ranger_admin_pid_file="/run/ranger/admin.pid", unix_user="ranger",
+    )
+    for identity in (SimpleNamespace(pid=4217), None):
+      rollback = MagicMock()
+      with self.subTest(new_process=identity is not None), patch.dict(sys.modules, {
+        "setup_ranger_xml": setup, "params": params, "upgrade": SimpleNamespace(),
+        "ranger_service": SimpleNamespace(ranger_service=lambda *args: identity),
+        "ranger_process": SimpleNamespace(check_process=MagicMock(), rollback_started_process=rollback),
+      }):
+        module = load_module(
+          "ranger_admin_password_rollback_test", RANGER / "package/scripts/ranger_admin.py"
+        )
+        script = module.RangerAdmin()
+        with patch.object(script, "configure"), patch.object(
+          script, "change_bootstrap_passwords", side_effect=Fail("password setup failed")
+        ), self.assertRaisesRegex(Fail, "password setup failed"):
+          script.start(SimpleNamespace(set_params=MagicMock()))
+      if identity is None:
+        rollback.assert_not_called()
+      else:
+        rollback.assert_called_once_with(
+          "ranger_admin", "/run/ranger/admin.pid", identity, "ranger"
+        )
 
 if __name__ == "__main__":
   unittest.main()

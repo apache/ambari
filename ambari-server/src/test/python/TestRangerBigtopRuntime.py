@@ -185,7 +185,8 @@ class TestRangerBigtopRuntime(unittest.TestCase):
 
   def test_credentials_do_not_cross_process_argv(self):
     setup_source = (RANGER / "package/scripts/setup_ranger_xml.py").read_text()
-    self.assertIn('"-changepasswordfile"', setup_source)
+    self.assertNotIn('"-changepasswordfile"', setup_source)
+    self.assertIn("client.change_bootstrap_password", setup_source)
     self.assertIn('"-storepass:file"', setup_source)
     self.assertIn('"-keypass:file"', setup_source)
     self.assertNotIn("-changepassword {", setup_source)

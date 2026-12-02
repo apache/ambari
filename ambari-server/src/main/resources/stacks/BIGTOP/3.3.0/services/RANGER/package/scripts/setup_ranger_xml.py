@@ -47,6 +47,10 @@ from ambari_commons.credential_store_helper import (
 )
 from resource_management.core.exceptions import ExecutionFailed
 from ranger_utils import private_secret_file
+from resource_management.libraries.functions.ranger_admin_client import (
+  RangerAdminClient,
+  RangerAdminUnavailable,
+)
 
 # This file contains functions used for setup/configure of Ranger Admin and Ranger Usersync.
 # The design is to mimic what is done by the setup.sh script bundled by Ranger component currently.
@@ -1088,28 +1092,11 @@ def setup_ranger_all_admin_password_change(
   _execute_password_change(params, env_dict, password_changes)
 
 
+@retry(times=10, sleep_time=5, err_class=RangerAdminUnavailable)
 def _execute_password_change(params, environment, password_changes):
-  with private_secret_file(
-    params.ranger_pid_dir,
-    params.unix_user,
-    params.unix_group,
-    password_changes,
-    json_value=True,
-  ) as password_file:
-    Execute(
-      (
-        "/usr/bin/ambari-python-wrap",
-        os.path.join(params.ranger_home, "db_setup.py"),
-        "-changepasswordfile",
-        password_file,
-      ),
-      environment=environment,
-      user=params.unix_user,
-      tries=3,
-      try_sleep=5,
-      timeout=120,
-      timeout_kill_strategy=TerminateStrategy.KILL_PROCESS_GROUP,
-    )
+  client = RangerAdminClient(params.ranger_external_url)
+  for username, previous_password, password in password_changes:
+    client.change_bootstrap_password(username, previous_password, password)
 
 
 @retry(times=10, sleep_time=5, err_class=Fail)

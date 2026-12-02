@@ -93,3 +93,4 @@ def ranger_service(name, action=None):
     except Exception as log_error:
       Logger.warning(f"Could not collect {name} logs after start failure: {log_error}")
     raise
+  return started_identity
