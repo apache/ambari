@@ -18,7 +18,12 @@ limitations under the License.
 """
 
 import importlib.util
+import json
+import os
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -152,6 +157,66 @@ class TestRangerBigtopProcess(unittest.TestCase):
     self.assertIn(
       "timeout_kill_strategy=TerminateStrategy.KILL_PROCESS_GROUP", source
     )
+
+  def test_start_reads_a_trusted_launcher_without_execute_permission(self):
+    with tempfile.TemporaryDirectory() as temporary:
+      launcher = Path(temporary) / "ranger-kms"
+      result = Path(temporary) / "result.json"
+      launcher.write_text(
+        '#!/bin/bash\n'
+        'printf \'{"operation":"%s","action":"%s"}\\n\' '
+        '"$TASK_ID" "$1" > "$RESULT_PATH"\n'
+      )
+      launcher.chmod(0o444)
+      with self.assertRaises(PermissionError):
+        subprocess.run((str(launcher), "start"), check=True)
+      params = SimpleNamespace(
+        java_home="/java", db_flavor="postgres", unix_user="ranger",
+        unix_group="ranger", stack_supports_ranger_tagsync=True,
+        ranger_admin_services_file=str(launcher), ranger_admin_pid_file="/admin.pid",
+        admin_log_dir=temporary, usersync_services_file=str(launcher),
+        ranger_usersync_pid_file="/usersync.pid", usersync_log_dir=temporary,
+        tagsync_services_file=str(launcher), tagsync_pid_file="/tagsync.pid",
+        tagsync_log_dir=temporary,
+        kms_home=temporary, ranger_kms_pid_file="/kms.pid", kms_user="kms",
+        kms_group="kms", kms_log_dir=temporary,
+      )
+      process = SimpleNamespace(
+        find_process=lambda *args: None,
+        secure_started_process=lambda *args: SimpleNamespace(pid=4217),
+        rollback_started_process=lambda *args: None,
+        stop_process=lambda *args: None,
+      )
+      with patch.dict(
+        sys.modules, {"ranger_process": process, "kms_process": process, "params": params}
+      ):
+        module = load_module(
+          "ranger_service_readable_launcher_test",
+          RANGER / "package/scripts/ranger_service.py",
+        )
+        for component in ("ranger_admin", "ranger_usersync", "ranger_tagsync"):
+          def execute(command, **options):
+            environment = dict(os.environ, **options["environment"])
+            environment.update(RESULT_PATH=str(result), TASK_ID=component)
+            subprocess.run(command, env=environment, check=True)
+
+          with self.subTest(component=component), patch.object(module, "Execute", execute):
+            module.ranger_service(component)
+            self.assertEqual(
+              {"operation": component, "action": "start"}, json.loads(result.read_text())
+            )
+            self.assertEqual(0o444, launcher.stat().st_mode & 0o777)
+        component = "ranger_kms"
+        module = load_module(
+          "kms_service_readable_launcher_test",
+          RANGER.parent / "RANGER_KMS/package/scripts/kms_service.py",
+        )
+        with patch.object(module, "Execute", execute):
+          module.kms_service()
+        self.assertEqual(
+          {"operation": component, "action": "start"}, json.loads(result.read_text())
+        )
+        self.assertEqual(0o444, launcher.stat().st_mode & 0o777)
 
   def test_start_rollback_uses_only_the_pinned_identity(self):
     module = load_module(

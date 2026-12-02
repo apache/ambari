@@ -48,7 +48,7 @@ def kms_service(action="start", upgrade_type=None):
     started_identity = None
     try:
       Execute(
-        (params.kms_home + "/ranger-kms", "start"),
+        ("/bin/bash", params.kms_home + "/ranger-kms", "start"),
         environment=env_dict,
         user=params.kms_user,
         timeout=60,
