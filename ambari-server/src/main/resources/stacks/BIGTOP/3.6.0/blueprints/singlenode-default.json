@@ -1,0 +1,72 @@
+{
+  "_comment": "Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements. See the NOTICE file distributed with this work for additional information regarding copyright ownership. The ASF licenses this file to You under the Apache License, Version 2.0 (the License); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0. Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an AS IS BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.",
+  "configurations": [
+    {
+      "hdfs-site": {
+        "properties": {
+          "dfs.replication": "1"
+        }
+      }
+    },
+    {"hadoop-env": {"properties": {"hadoop_heapsize": "512", "namenode_heapsize": "768", "dtnode_heapsize": "384", "namenode_opt_newsize": "96", "namenode_opt_maxnewsize": "96"}}},
+    {"zookeeper-env": {"properties": {"zk_server_heapsize": "256"}}},
+    {"yarn-env": {"properties": {"yarn_heapsize": "512", "resourcemanager_heapsize": "512", "nodemanager_heapsize": "384", "apptimelineserver_heapsize": "512"}}},
+    {"yarn-site": {"properties": {"yarn.nodemanager.resource.memory-mb": "1536", "yarn.nodemanager.resource.cpu-vcores": "2", "yarn.scheduler.minimum-allocation-mb": "256", "yarn.scheduler.maximum-allocation-mb": "1536", "yarn.scheduler.minimum-allocation-vcores": "1", "yarn.scheduler.maximum-allocation-vcores": "2", "yarn.timeline-service.enabled": "true", "yarn.timeline-service.version": "2.0f", "yarn.timeline-service.versions": "1.5f,2.0f", "yarn.nodemanager.linux-container-executor.cgroups.hierarchy": "yarn"}}},
+    {"yarn-hbase-env": {"properties": {"hbase_within_cluster": "false", "use_external_hbase": "false", "is_hbase_system_service_launch": "false", "yarn_hbase_master_memory": "512", "yarn_hbase_regionserver_memory": "512", "yarn_hbase_client_memory": "256", "yarn_hbase_heap_memory_factor": "0.8"}}},
+    {"mapred-site": {"properties": {"mapreduce.map.memory.mb": "512", "mapreduce.reduce.memory.mb": "512", "mapreduce.map.java.opts": "-Xmx384m", "mapreduce.reduce.java.opts": "-Xmx384m", "mapreduce.task.io.sort.mb": "128", "yarn.app.mapreduce.am.resource.mb": "512", "yarn.app.mapreduce.am.command-opts": "-Xmx384m"}}},
+    {"mapred-env": {"properties": {"jobhistory_heapsize": "512"}}},
+    {"container-executor": {"properties": {"yarn_hierarchy": "yarn"}}}
+  ],
+  "host_groups": [
+    {
+      "name": "host_group_1",
+      "components": [
+        {
+          "name": "NAMENODE"
+        },
+        {
+          "name": "SECONDARY_NAMENODE"
+        },
+        {
+          "name": "RESOURCEMANAGER"
+        },
+        {
+          "name": "HISTORYSERVER"
+        },
+        {
+          "name": "APP_TIMELINE_SERVER"
+        },
+        {
+          "name": "TIMELINE_READER"
+        },
+        {
+          "name": "DATANODE"
+        },
+        {
+          "name": "NODEMANAGER"
+        },
+        {
+          "name": "ZOOKEEPER_SERVER"
+        },
+        {
+          "name": "HDFS_CLIENT"
+        },
+        {
+          "name": "YARN_CLIENT"
+        },
+        {
+          "name": "MAPREDUCE2_CLIENT"
+        },
+        {
+          "name": "ZOOKEEPER_CLIENT"
+        }
+      ],
+      "cardinality": "1"
+    }
+  ],
+  "Blueprints": {
+    "blueprint_name": "blueprint-singlenode-default",
+    "stack_name": "BIGTOP",
+    "stack_version": "3.6.0"
+  }
+}
