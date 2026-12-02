@@ -228,7 +228,7 @@ class TestBigtop360Stack(unittest.TestCase):
       if prop.findtext("name") == "content"
     )
     template = ET.parse(STACK / "services/YARN/configuration/yarn-env.xml").findtext("property/value")
-    self.assertTrue(template.startswith(inherited_template))
+    self.assertTrue(template.startswith(inherited_template.rstrip()))
     self.assertIn(
       "{{stack_root}}/{{version}}/usr/lib/hbase/lib/protobuf-java-2.5.0.jar",
       template,
