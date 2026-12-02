@@ -270,6 +270,8 @@ class TestHCatAndWebHCatChecks(unittest.TestCase):
   def test_hcat_preserves_hive_java_home_through_hadoop_launcher(self):
     params = module_with(
       hive_hcatalog_home="/usr/bigtop/current/hive-webhcat",
+      hive_home="/usr/bigtop/current/hive-client",
+      hive_conf_dir="/etc/hive/conf",
       smokeuser="ambari-qa",
       java64_home="/usr/lib/jvm/java-1.8.0-openjdk",
       hadoop_home="/usr/bigtop/current/hadoop-client",
@@ -286,6 +288,8 @@ class TestHCatAndWebHCatChecks(unittest.TestCase):
     self.assertEqual(
       {
         "JAVA_HOME": params.java64_home,
+        "HIVE_HOME": params.hive_home,
+        "HIVE_CONF_DIR": params.hive_conf_dir,
         "HADOOP_ENV_PROCESSED": "true",
         "HADOOP_COMMON_HOME": params.hadoop_home,
         "HADOOP_HDFS_HOME": params.hadoop_hdfs_home,
@@ -324,6 +328,10 @@ class TestHCatAndWebHCatChecks(unittest.TestCase):
 
     self.assertEqual(2, run_hcat.call_count)
     self.assertIn("create table ambari_hcat_smoke_1_2", run_hcat.call_args_list[0].args[1])
+    self.assertIn(
+      "location '/warehouse/tablespace/managed/hive/ambari_hcat_smoke_1_2'",
+      run_hcat.call_args_list[0].args[1],
+    )
     self.assertEqual(
       "drop table if exists ambari_hcat_smoke_1_2 PURGE",
       run_hcat.call_args_list[1].args[1],

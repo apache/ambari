@@ -2064,6 +2064,7 @@ class TestYarnServiceCheck(unittest.TestCase):
       yarn_container_bin="/usr/lib/hadoop-yarn/bin",
       hadoop_conf_dir="/etc/hadoop/conf",
       number_of_nm=2,
+      hadoop_libexec_dir="/usr/lib/hadoop/libexec",
       service_check_queue_name="default;$(id)",
       execute_path="/usr/bin:/bin",
     )
@@ -2102,6 +2103,10 @@ class TestYarnServiceCheck(unittest.TestCase):
     self.assertIn("hadoop-yarn-applications-distributedshell.jar", command[-5])
     self.assertEqual("default;$(id)", command[-1])
     self.assertEqual(330, execute.call_args.kwargs["timeout"])
+    self.assertEqual(
+      {"PATH": "/usr/bin:/bin", "HADOOP_LIBEXEC_DIR": "/usr/lib/hadoop/libexec"},
+      execute.call_args.kwargs["environment"],
+    )
 
   def test_failed_structured_kinit_prevents_service_command(self):
     params = self._params(security_enabled=True)

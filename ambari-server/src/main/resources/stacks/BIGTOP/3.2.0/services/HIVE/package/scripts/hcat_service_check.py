@@ -38,6 +38,7 @@ def hcat_service_check():
   table_name = f"ambari_hcat_smoke_{suffix}"
   purge = " PURGE" if params.purge_tables == "true" else ""
   output_path = f"{params.hive_apps_whs_dir.rstrip('/')}/{table_name}"
+  location = output_path.replace("\\", "\\\\").replace("'", "\\'")
 
   smoke_cache_context = _cache_context(
     params,
@@ -54,7 +55,7 @@ def hcat_service_check():
     try:
       _run_hcat(
         params,
-        f"create table {table_name} (id int, name string) stored as rcfile",
+        f"create table {table_name} (id int, name string) stored as rcfile location '{location}'",
         environment,
       )
       _check_hdfs_path(params, output_path)
@@ -81,6 +82,8 @@ def _drop_smoke_table(params, table_name, purge, environment):
 def _run_hcat(params, statement, environment):
   hadoop_environment = {
     "JAVA_HOME": params.java64_home,
+    "HIVE_HOME": params.hive_home,
+    "HIVE_CONF_DIR": params.hive_conf_dir,
     "HADOOP_ENV_PROCESSED": "true",
     "HADOOP_COMMON_HOME": params.hadoop_home,
     "HADOOP_HDFS_HOME": params.hadoop_hdfs_home,
