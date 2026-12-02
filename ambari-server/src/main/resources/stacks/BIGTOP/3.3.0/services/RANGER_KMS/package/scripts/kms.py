@@ -210,6 +210,24 @@ def do_keystore_setup(cred_provider_path, credential_alias, credential_password)
     )
 
 
+def prepare_tomcat_runtime(params):
+  descriptors = [
+    os.path.join(params.kms_home, "ews", "webapp", directory, filename)
+    for directory, filename in (("META-INF", "context.xml"), ("WEB-INF", "web.xml"))
+  ]
+  if any(os.path.islink(path) or not os.path.isfile(path) for path in descriptors):
+    raise Fail("Packaged Ranger KMS Tomcat descriptors must be regular files")
+  for path in descriptors:
+    File(path, owner=params.kms_user, group=params.kms_group, mode=0o600)
+  Directory(
+    os.path.join(params.kms_home, "ews", "work"),
+    owner=params.kms_user,
+    group=params.kms_group,
+    mode=0o750,
+    create_parents=True,
+  )
+
+
 def kms(upgrade_type=None):
   import params
 
@@ -219,6 +237,7 @@ def kms(upgrade_type=None):
     )
 
   if params.has_ranger_admin:
+    prepare_tomcat_runtime(params)
     Directory(
       format(
         "{kms_home}/ews/webapp/META-INF/services/org.apache.hadoop.crypto.key.KeyProviderFactory"
