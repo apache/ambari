@@ -20,9 +20,19 @@ limitations under the License.
 
 import os
 
+from ambari_commons.os_check import OSCheck
+from resource_management.core import shell
 from resource_management.libraries.functions import stack_tools
 from resource_management.libraries.functions.version import compare_versions
 from resource_management.core.resources.packaging import Package
+
+
+def curl_package():
+  if OSCheck.is_redhat_family():
+    code, _ = shell.call(("rpm", "-q", "curl-minimal"), quiet=True, sudo=True)
+    if code == 0:
+      return "curl-minimal"
+  return "curl"
 
 
 def install_packages():
@@ -31,7 +41,7 @@ def install_packages():
   if params.host_sys_prepped:
     return
 
-  packages = ["unzip", "curl"]
+  packages = ["unzip", curl_package()]
   if (
     params.stack_version_formatted != ""
     and compare_versions(params.stack_version_formatted, "3.2.0") >= 0
