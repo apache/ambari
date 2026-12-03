@@ -323,7 +323,7 @@ def setup_ranger_plugin(
     plugin_policymgr_ssl_properties_copy.update(plugin_policymgr_ssl_properties)
 
     for prop in plugin_password_properties:
-      if prop in plugin_policymgr_ssl_properties_copy:
+      if plugin_policymgr_ssl_properties_copy.get(prop):
         plugin_policymgr_ssl_properties_copy[prop] = "crypted"
 
     if str(service_name).lower() == "yarn":
@@ -401,6 +401,8 @@ def setup_ranger_plugin_keystore(
   cred_lib_path_override=None,
   plugin_home=None,
 ):
+  if not audit_db_is_enabled and not ssl_keystore_password and not ssl_truststore_password:
+    return
   if cred_lib_path_override is not None:
     cred_lib_path = cred_lib_path_override
   else:
@@ -418,23 +420,25 @@ def setup_ranger_plugin_keystore(
       xa_audit_db_password,
     )
 
-  create_password_in_credential_store(
-    "sslKeyStore",
-    provider_path,
-    cred_lib_path,
-    ambari_java_home,
-    None,
-    ssl_keystore_password,
-  )
+  if ssl_keystore_password:
+    create_password_in_credential_store(
+      "sslKeyStore",
+      provider_path,
+      cred_lib_path,
+      ambari_java_home,
+      None,
+      ssl_keystore_password,
+    )
 
-  create_password_in_credential_store(
-    "sslTrustStore",
-    provider_path,
-    cred_lib_path,
-    ambari_java_home,
-    None,
-    ssl_truststore_password,
-  )
+  if ssl_truststore_password:
+    create_password_in_credential_store(
+      "sslTrustStore",
+      provider_path,
+      cred_lib_path,
+      ambari_java_home,
+      None,
+      ssl_truststore_password,
+    )
 
   File(credential_file, owner=component_user, group=component_group, mode=0o640)
 
