@@ -92,12 +92,13 @@ def datanode(action=None):
     privileged = (
       status_params.security_enabled and params.secure_dn_ports_are_in_use
     )
-    expected_user = params.root_user if privileged else status_params.hdfs_user
+    expected_user = status_params.hdfs_user
+    pid_owner = params.root_user if privileged else expected_user
     hdfs_process.check_component_status(
       status_params.datanode_pid_file,
       expected_user,
       "datanode",
-      owner=expected_user,
+      owner=pid_owner,
       group=status_params.user_group,
       privileged=privileged,
     )
