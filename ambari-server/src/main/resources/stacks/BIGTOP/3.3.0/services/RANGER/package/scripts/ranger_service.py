@@ -71,7 +71,7 @@ def ranger_service(name, action=None):
   started_identity = None
   try:
     Execute(
-      (service_file, "start"),
+      ("/bin/bash", service_file, "start"),
       environment=env_dict,
       user=params.unix_user,
       timeout=60,
@@ -93,3 +93,4 @@ def ranger_service(name, action=None):
     except Exception as log_error:
       Logger.warning(f"Could not collect {name} logs after start failure: {log_error}")
     raise
+  return started_identity

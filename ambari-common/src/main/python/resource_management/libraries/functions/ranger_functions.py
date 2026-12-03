@@ -483,8 +483,12 @@ class Rangeradmin:
           request.add_header("Authorization", f"Basic {base64string}")
           result = openurl(request, timeout=20)
           response_code = result.getcode()
-          response = json.loads(json.JSONEncoder().encode(result.read()))
-          if response_code == 200 and response is not None:
+          response = json.loads(result.read())
+          if (
+            response_code == 200 and isinstance(response, dict)
+            and response.get("name") == ambari_admin_username
+            and type(response.get("id")) is int and response["id"] > 0
+          ):
             Logger.info("Ambari admin user creation successful.")
             return response_code
           else:

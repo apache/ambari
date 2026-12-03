@@ -21,12 +21,15 @@ from io import BytesIO
 import json
 from pathlib import Path
 import socket
+import sys
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 import urllib.error
 
 from ambari_commons import import_utils
 from resource_management.libraries.functions import decorator
+from resource_management.core.exceptions import Fail
 
 
 KMS_PATH = (
@@ -66,6 +69,34 @@ class TestRangerKmsHttp(TestCase):
     request = open_mock.call_args.args[0]
     self.assertEqual(b'{"name":"kms-repository"}', request.data)
     result.close.assert_called_once_with()
+
+  def test_readiness_uses_an_authenticated_identity_before_repository_work(self):
+    params = SimpleNamespace(
+      policymgr_mgr_url="https://ranger.example",
+      ambari_ranger_admin="ambari", ambari_ranger_password="fixture",
+      admin_uname="admin", admin_password="fixture",
+      admin_uname_password="admin:fixture", repo_name="kms-repository",
+    )
+    for identity in (None, {"id": 7, "loginId": "admin"}):
+      client = MagicMock()
+      client.profile.return_value = identity
+      legacy = MagicMock()
+      legacy.create_ambari_admin_user.return_value = 200
+      with self.subTest(identity=identity), patch.dict(sys.modules, {"params": params}), \
+        patch.object(kms, "RangerAdminClient", return_value=client), \
+        patch.object(kms, "Rangeradmin", return_value=legacy), \
+        patch.object(kms, "format", side_effect=lambda value: value.format(**vars(params))), \
+        patch.object(kms, "get_repo", return_value=True) as repository:
+        if identity is None:
+          with self.assertRaises(Fail):
+            kms.check_ranger_service()
+          legacy.create_ambari_admin_user.assert_not_called()
+          repository.assert_not_called()
+        else:
+          self.assertTrue(kms.check_ranger_service())
+          repository.assert_called_once()
+      client.profile.assert_called_once_with("admin", "fixture")
+      legacy.check_ranger_login_http.assert_not_called()
 
   def test_get_repo_finds_non_first_match_and_skips_malformed_entries(self):
     payload = json.dumps(

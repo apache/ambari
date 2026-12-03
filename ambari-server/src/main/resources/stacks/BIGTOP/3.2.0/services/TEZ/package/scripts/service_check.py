@@ -38,6 +38,7 @@ from resource_management.libraries.functions.stack_features import check_stack_f
 from resource_management.libraries.script import Script
 
 import tez_utils
+from tez import tez
 
 
 class TezServiceCheck(Script):
@@ -50,6 +51,7 @@ class TezServiceCheckLinux(TezServiceCheck):
     import params
 
     env.set_params(params)
+    tez(None)
 
     path_to_tez_jar = tez_utils.find_unique_examples_jar(
       params.tez_examples_jar_pattern
@@ -67,6 +69,13 @@ class TezServiceCheckLinux(TezServiceCheck):
     File(local_input, content="foo\nbar\nfoo\nbar\nfoo", mode=0o644)
     operation_error = None
     try:
+      params.HdfsResource(
+        hdfs_root,
+        action="create_on_execute",
+        type="directory",
+        owner=params.smokeuser,
+        mode=0o700,
+      )
       params.HdfsResource(
         f"{hdfs_root}/input",
         action="create_on_execute",

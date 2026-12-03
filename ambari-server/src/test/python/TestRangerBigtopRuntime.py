@@ -185,7 +185,8 @@ class TestRangerBigtopRuntime(unittest.TestCase):
 
   def test_credentials_do_not_cross_process_argv(self):
     setup_source = (RANGER / "package/scripts/setup_ranger_xml.py").read_text()
-    self.assertIn('"-changepasswordfile"', setup_source)
+    self.assertNotIn('"-changepasswordfile"', setup_source)
+    self.assertIn("client.change_bootstrap_password", setup_source)
     self.assertIn('"-storepass:file"', setup_source)
     self.assertIn('"-keypass:file"', setup_source)
     self.assertNotIn("-changepassword {", setup_source)
@@ -251,7 +252,7 @@ class TestRangerBigtopRuntime(unittest.TestCase):
     )
     command = execute.call_args.args[0]
     self.assertIn("--negotiate", command)
-    self.assertEqual("https://ranger.example.com:6182/login.jsp", command[-1])
+    self.assertEqual("https://ranger.example.com:6182/service/public/v2/api/service", command[-1])
     self.assertEqual(
       {"KRB5CCNAME": "FILE:/private/ranger/krb5cc"},
       execute.call_args.kwargs["environment"],
@@ -284,6 +285,31 @@ class TestRangerBigtopRuntime(unittest.TestCase):
 
     factory.assert_not_called()
     execute.assert_not_called()
+
+  def test_nonsecure_service_check_requires_an_authenticated_profile(self):
+    module = load_module(
+      "ranger_service_check_profile_test", RANGER / "package/scripts/service_check.py"
+    )
+    params = SimpleNamespace(
+      ranger_external_url="http://ranger.example.com:6080/",
+      upgrade_marker_file="/nonexistent/ranger-upgrade-marker", security_enabled=False,
+      admin_username="admin", admin_password="fixture",
+    )
+    for identity in (None, {"id": 7, "loginId": "admin"}):
+      client = MagicMock()
+      client.profile.return_value = identity
+      with self.subTest(identity=identity), patch.object(module.os.path, "isfile", return_value=False), \
+        patch.object(module, "RangerAdminClient", return_value=client), \
+        patch.object(module, "Execute") as execute, \
+        patch.object(module, "PrivateKerberosCache") as cache:
+        if identity is None:
+          with self.assertRaises(Fail):
+            module.RangerServiceCheck().check_ranger_admin_service(params)
+        else:
+          module.RangerServiceCheck().check_ranger_admin_service(params)
+      client.profile.assert_called_once_with("admin", "fixture")
+      execute.assert_not_called()
+      cache.assert_not_called()
 
   def test_metadata_matches_bigtop_ranger_2_6_contract(self):
     root = ElementTree.parse(RANGER / "metainfo.xml").getroot()

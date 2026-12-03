@@ -41,6 +41,7 @@ from resource_management.libraries.functions.generate_logfeeder_input_config imp
 )
 from resource_management.libraries.functions.ranger_functions import Rangeradmin
 from resource_management.libraries.functions.ranger_functions_v2 import RangeradminV2
+from resource_management.libraries.functions.ranger_admin_client import RangerAdminClient
 from ambari_commons.credential_store_helper import (
   create_password_in_credential_store,
 )
@@ -209,6 +210,24 @@ def do_keystore_setup(cred_provider_path, credential_alias, credential_password)
     )
 
 
+def prepare_tomcat_runtime(params):
+  descriptors = [
+    os.path.join(params.kms_home, "ews", "webapp", directory, filename)
+    for directory, filename in (("META-INF", "context.xml"), ("WEB-INF", "web.xml"))
+  ]
+  if any(os.path.islink(path) or not os.path.isfile(path) for path in descriptors):
+    raise Fail("Packaged Ranger KMS Tomcat descriptors must be regular files")
+  for path in descriptors:
+    File(path, owner=params.kms_user, group=params.kms_group, mode=0o600)
+  Directory(
+    os.path.join(params.kms_home, "ews", "work"),
+    owner=params.kms_user,
+    group=params.kms_group,
+    mode=0o750,
+    create_parents=True,
+  )
+
+
 def kms(upgrade_type=None):
   import params
 
@@ -218,6 +237,7 @@ def kms(upgrade_type=None):
     )
 
   if params.has_ranger_admin:
+    prepare_tomcat_runtime(params)
     Directory(
       format(
         "{kms_home}/ews/webapp/META-INF/services/org.apache.hadoop.crypto.key.KeyProviderFactory"
@@ -838,9 +858,13 @@ def check_ranger_service():
   ambari_username_password_for_ranger = format(
     "{ambari_ranger_admin}:{ambari_ranger_password}"
   )
-  response_code = ranger_adm_obj.check_ranger_login_http(policymgr_mgr_url)
+  identity = RangerAdminClient(policymgr_mgr_url).profile(
+    params.admin_uname, params.admin_password
+  )
+  if identity is None:
+    raise Fail("Configured Ranger Admin credentials do not authenticate")
 
-  if response_code is not None and response_code == 200:
+  if identity is not None:
     user_resp_code = ranger_adm_obj.create_ambari_admin_user(
       params.ambari_ranger_admin,
       params.ambari_ranger_password,
