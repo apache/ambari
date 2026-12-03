@@ -19,8 +19,11 @@ limitations under the License.
 
 import os
 import tempfile
+from contextlib import ExitStack
 
+from resource_management.core.environment import Environment
 from resource_management.core.exceptions import Fail
+from resource_management.core.logger import Logger
 from resource_management.core.resources.system import Directory, Execute, File
 
 
@@ -62,7 +65,11 @@ class PrivateKerberosCache:
     )
 
   def __enter__(self):
+    self._environment_context = ExitStack()
     try:
+      # Alert executor threads do not have a script-owned Environment.
+      if not Environment.has_instance():
+        self._environment_context.enter_context(Environment(logger=Logger.logger))
       self.cache_root = tempfile.mkdtemp(prefix=self.prefix, dir=self.temp_dir)
       self.cache_dir = os.path.join(self.cache_root, "cache")
       self.cache_path = os.path.join(self.cache_dir, "krb5cc")
@@ -80,18 +87,27 @@ class PrivateKerberosCache:
         cache_directory_options["group"] = self.group
       Directory(self.cache_dir, **cache_directory_options)
     except Exception as setup_error:
-      if self.cache_root is not None:
-        try:
-          Directory(self.cache_root, action="delete")
-        except Exception as cleanup_error:
-          raise Fail(
-            f"Could not configure private Kerberos cache: {setup_error}; "
-            f"rollback also failed: {cleanup_error}"
-          ) from setup_error
-      raise
+      try:
+        if self.cache_root is not None:
+          try:
+            Directory(self.cache_root, action="delete")
+          except Exception as cleanup_error:
+            raise Fail(
+              f"Could not configure private Kerberos cache: {setup_error}; "
+              f"rollback also failed: {cleanup_error}"
+            ) from setup_error
+        raise
+      finally:
+        self._environment_context.close()
     return self
 
   def __exit__(self, exception_type, exception, traceback):
+    try:
+      return self._cleanup(exception)
+    finally:
+      self._environment_context.close()
+
+  def _cleanup(self, exception):
     cleanup_errors = []
     for resource, path in (
       (File, self.cache_path),
