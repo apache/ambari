@@ -138,6 +138,21 @@ class TestBigtop360Stack(unittest.TestCase):
         }
         self.assertIn(expected, packages)
 
+  def test_child_yarn_services_do_not_claim_each_others_configuration_files(self):
+    directory = STACK / "services/YARN"
+    services = ET.parse(directory / "metainfo.xml").findall("services/service")
+    owners = {}
+    for service in services:
+      # ServiceInfo defaults an omitted child directory to "configuration"
+      # before inheritance, so MAPREDUCE2 must repeat its nondefault directory.
+      config_dir = service.findtext("configuration-dir", "configuration")
+      for config_file in (directory / config_dir).glob("*.xml"):
+        self.assertNotIn(config_file.stem, owners)
+        owners[config_file.stem] = service.findtext("name")
+    self.assertEqual("YARN", owners["yarn-env"])
+    mapreduce = next(service for service in services if service.findtext("name") == "MAPREDUCE2")
+    self.assertEqual("configuration-mapred", mapreduce.findtext("configuration-dir"))
+
   def test_repository_targets_redhat9_and_this_stack_release(self):
     repositories = ET.parse(STACK / "repos/repoinfo.xml").getroot()
     platforms = repositories.findall("os")
