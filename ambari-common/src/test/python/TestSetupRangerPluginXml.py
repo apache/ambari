@@ -132,6 +132,27 @@ class TestSetupRangerPluginXml(TestCase):
     )
     self.assertEqual(2, file_mock.call_count)
 
+  def test_http_plugin_does_not_write_an_empty_optional_ssl_key(self):
+    with patch.object(setup_ranger_plugin_xml, "create_password_in_credential_store") as create_mock, patch.object(setup_ranger_plugin_xml, "File") as file_mock:
+      setup_ranger_plugin_xml.setup_ranger_plugin_keystore(
+        False, "/etc/ranger/service/cred.jceks", None, "trust-secret", "",
+        "service-user", "service-group", "/ambari/java", plugin_home="/plugin",
+      )
+    create_mock.assert_called_once_with(
+      "sslTrustStore", "jceks://file/etc/ranger/service/cred.jceks",
+      "/plugin/install/lib/*", "/ambari/java", None, "trust-secret",
+    )
+    self.assertEqual(2, file_mock.call_count)
+
+  def test_no_credentials_do_not_create_an_invalid_empty_jceks_file(self):
+    with patch.object(setup_ranger_plugin_xml, "create_password_in_credential_store") as create_mock, patch.object(setup_ranger_plugin_xml, "File") as file_mock:
+      setup_ranger_plugin_xml.setup_ranger_plugin_keystore(
+        False, "/etc/ranger/service/cred.jceks", None, "", None,
+        "service-user", "service-group", "/ambari/java", plugin_home="/plugin",
+      )
+    create_mock.assert_not_called()
+    file_mock.assert_not_called()
+
   def test_keystore_failure_does_not_apply_file_permissions(self):
     with patch.object(
       setup_ranger_plugin_xml,
