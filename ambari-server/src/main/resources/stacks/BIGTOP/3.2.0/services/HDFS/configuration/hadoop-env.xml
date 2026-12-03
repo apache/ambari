@@ -273,7 +273,7 @@ export HADOOP_SECONDARYNAMENODE_OPTS="-server -XX:+UseG1GC -XX:ErrorFile={{hdfs_
 
 # The following applies to multiple commands (fs, dfs, fsck, distcp etc)
 export HADOOP_CLIENT_OPTS="-Xmx${HADOOP_HEAPSIZE}m $HADOOP_CLIENT_OPTS"
-HADOOP_DATANODE_OPTS="-XX:+UseG1GC -Xlog:gc*:file={{hdfs_log_dir_prefix}}/$USER/gc-datanode.log:time,uptime,level,tags:filecount=10,filesize=20M -Xmx{{dtnode_heapsize}} -Dhadoop.security.logger=ERROR,DRFAS ${HADOOP_DATANODE_OPTS}"
+HADOOP_DATANODE_OPTS="-XX:+UseG1GC -Xlog:gc*:file={{hdfs_log_dir_prefix}}/{{hdfs_user}}/gc-datanode.log:time,uptime,level,tags:filecount=10,filesize=20M -Xmx{{dtnode_heapsize}} -Dhadoop.security.logger=ERROR,DRFAS ${HADOOP_DATANODE_OPTS}"
 HADOOP_BALANCER_OPTS="-server -Xmx{{hadoop_heapsize}}m ${HADOOP_BALANCER_OPTS}"
 
 # On secure datanodes, user to run the datanode as after dropping privileges
