@@ -739,6 +739,24 @@ class TestHdfsBigtop(unittest.TestCase):
 
     execute.assert_not_called()
 
+  def test_secure_datanode_recovers_dropped_user_with_root_owned_pid(self):
+    params = params_module(
+      hadoop_pid_dir_prefix="/run/hadoop", hdfs_log_dir_prefix="/var/log/hadoop",
+      hadoop_libexec_dir="/usr/lib/hadoop/libexec", hadoop_bin="/usr/lib/hadoop/sbin",
+      hadoop_conf_dir="/etc/hadoop/conf", security_enabled=True,
+      secure_dn_ports_are_in_use=True, user_group="hadoop", hdfs_user="hdfs",
+      root_user="root", root_group="root",
+    )
+    status = params_module(datanode_pid_file="/run/hadoop/hdfs/hadoop-hdfs-root-datanode.pid")
+    with patch.dict(sys.modules, {"params": params, "status_params": status}), \
+      patch.object(HDFS_RUNTIME_UTILS.hdfs_process, "recover_running_process", return_value=MagicMock()) as recover, \
+      patch.object(HDFS_RUNTIME_UTILS, "Execute") as execute:
+      HDFS_RUNTIME_UTILS.service(action="start", name="datanode", user="hdfs")
+    recover.assert_called_once_with(
+      status.datanode_pid_file, "hdfs", "datanode", owner="root", group="hadoop", privileged=True,
+    )
+    execute.assert_not_called()
+
   def test_service_stop_never_signals_unvalidated_pid(self):
     params = params_module(
       hadoop_pid_dir_prefix="/run/hadoop",

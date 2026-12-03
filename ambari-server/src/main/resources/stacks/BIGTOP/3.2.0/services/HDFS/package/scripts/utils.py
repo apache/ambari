@@ -289,6 +289,7 @@ def service(
 
   pid_dir = format("{hadoop_pid_dir_prefix}/{user}")
   pid_file = format("{pid_dir}/hadoop-{user}-{name}.pid")
+  pid_owner = user
   hadoop_env_exports = {"HADOOP_LIBEXEC_DIR": params.hadoop_libexec_dir}
   log_dir = format("{hdfs_log_dir_prefix}/{user}")
 
@@ -342,7 +343,10 @@ def service(
     # At datanode_non_root stack version and further, we may start datanode as a non-root even in secure cluster
     if params.secure_dn_ports_are_in_use:
       user = "root"
-    process_user = user
+      pid_owner = params.root_user
+    # jsvc starts with privilege, but its published PID identifies the child
+    # after it drops to the configured HDFS account.
+    process_user = params.hdfs_user
 
     if action == "stop" and os.path.isfile(hadoop_secure_dn_pid_file):
       # We need special handling for this case to handle the situation
@@ -356,7 +360,7 @@ def service(
           hadoop_secure_dn_pid_file,
           process_user,
           "datanode",
-          owner=process_user,
+          owner=pid_owner,
           group=params.user_group,
           privileged=privileged,
         )
@@ -394,7 +398,7 @@ def service(
       pid_file,
       process_user,
       name,
-      owner=process_user,
+      owner=pid_owner,
       group=params.user_group,
       privileged=privileged,
     )
@@ -413,7 +417,7 @@ def service(
         pid_file,
         process_user,
         name,
-        owner=process_user,
+        owner=pid_owner,
         group=params.user_group,
         privileged=privileged,
       )
@@ -425,7 +429,7 @@ def service(
       pid_file,
       process_user,
       name,
-      owner=process_user,
+      owner=pid_owner,
       group=params.user_group,
       privileged=privileged,
     )
