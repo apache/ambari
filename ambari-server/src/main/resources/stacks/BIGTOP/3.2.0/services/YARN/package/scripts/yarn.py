@@ -938,6 +938,13 @@ def setup_nodemanager():
         "yarn.nodemanager.recovery.dir",
         params.yarn_user,
       )
+      # The root-owned parent is not writable by yarn after the reset.
+      _daemon_owned_directory(
+        recovery_dir,
+        "yarn.nodemanager.recovery.dir",
+        params.yarn_user,
+        params.user_group,
+      )
 
     if not params.security_enabled:
       File(params.nm_security_marker, action="delete")
