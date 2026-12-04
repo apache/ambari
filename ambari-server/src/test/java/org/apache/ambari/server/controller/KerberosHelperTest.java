@@ -74,6 +74,7 @@ import org.apache.ambari.server.api.services.stackadvisor.recommendations.Recomm
 import org.apache.ambari.server.audit.AuditLogger;
 import org.apache.ambari.server.configuration.Configuration;
 import org.apache.ambari.server.controller.dependencies.security.ManagedHBaseKerberosLivePlanProvider;
+import org.apache.ambari.server.controller.internal.RequestResourceFilter;
 import org.apache.ambari.server.controller.internal.RequestStageContainer;
 import org.apache.ambari.server.controller.spi.ClusterController;
 import org.apache.ambari.server.controller.utilities.KerberosChecker;
@@ -1228,6 +1229,26 @@ public class KerberosHelperTest extends EasyMockSupport {
         .andReturn(Collections.emptyMap())
         .anyTimes();
 
+    final ServiceComponent zookeeperServer = createNiceMock(ServiceComponent.class);
+    expect(zookeeperServer.getName()).andReturn(Role.ZOOKEEPER_SERVER.name()).anyTimes();
+    expect(zookeeperServer.isClientComponent()).andReturn(false).anyTimes();
+    expect(zookeeperServer.getServiceComponentHosts())
+        .andReturn(Collections.singletonMap("host1", sch1)).anyTimes();
+
+    final ServiceComponent zookeeperClient = createMock(ServiceComponent.class);
+    expect(zookeeperClient.isClientComponent()).andReturn(true).once();
+    final Service zookeeper = createNiceMock(Service.class);
+    expect(zookeeper.getName()).andReturn(Service.Type.ZOOKEEPER.name()).anyTimes();
+    Map<String, ServiceComponent> zookeeperComponents = new HashMap<>();
+    zookeeperComponents.put(Role.ZOOKEEPER_SERVER.name(), zookeeperServer);
+    zookeeperComponents.put(Role.ZOOKEEPER_CLIENT.name(), zookeeperClient);
+    expect(zookeeper.getServiceComponents()).andReturn(zookeeperComponents).anyTimes();
+
+    Capture<ActionExecutionContext> commands = newCapture(CaptureType.ALL);
+    customCommandExecutionHelperMock.addExecutionCommandsToStage(capture(commands),
+        anyObject(Stage.class), anyObject(), eq(null));
+    expectLastCall().atLeastOnce();
+
     final Map<String, String> kerberosEnvProperties = createMock(Map.class);
     expect(kerberosEnvProperties.get(KerberosHelper.KDC_TYPE)).andReturn("mit-kdc").anyTimes();
     expect(kerberosEnvProperties.get(KerberosHelper.DEFAULT_REALM)).andReturn("FOOBAR.COM").anyTimes();
@@ -1291,7 +1312,7 @@ public class KerberosHelperTest extends EasyMockSupport {
 
     // This is a STRICT mock to help ensure that the end result is what we want.
     final RequestStageContainer requestStageContainer = createStrictMock(RequestStageContainer.class);
-    expect(cluster.getService("ZOOKEEPER")).andReturn(service1).anyTimes();
+    expect(cluster.getService("ZOOKEEPER")).andReturn(zookeeper).anyTimes();
     // Hook Stage
     expect(requestStageContainer.getLastStageId()).andReturn(2L).anyTimes();
     expect(requestStageContainer.getId()).andReturn(1L).once();
@@ -1346,6 +1367,19 @@ public class KerberosHelperTest extends EasyMockSupport {
     kerberosHelper.toggleKerberos(cluster, SecurityType.NONE, requestStageContainer, true);
 
     verifyAll();
+
+    List<ActionExecutionContext> stopCommands = new ArrayList<>();
+    for (ActionExecutionContext command : commands.getValues()) {
+      if ("STOP".equals(command.getActionName())) {
+        stopCommands.add(command);
+      }
+    }
+    assertEquals(1, stopCommands.size());
+    List<RequestResourceFilter> filters = stopCommands.get(0).getResourceFilters();
+    assertEquals(1, filters.size());
+    assertEquals(Service.Type.ZOOKEEPER.name(), filters.get(0).getServiceName());
+    assertEquals(Role.ZOOKEEPER_SERVER.name(), filters.get(0).getComponentName());
+    assertEquals(Collections.singletonList("host1"), filters.get(0).getHostNames());
   }
 
   private RequestStageContainer testRegenerateKeytabs(final PrincipalKeyCredential principalKeyCredential, boolean mockRequestStageContainer, final boolean testInvalidHost) throws Exception {
