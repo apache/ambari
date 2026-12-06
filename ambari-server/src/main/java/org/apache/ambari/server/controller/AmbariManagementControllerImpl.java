@@ -783,10 +783,12 @@ public class AmbariManagementControllerImpl implements AmbariManagementControlle
 
     // set restartRequired flag for  monitoring services
     setMonitoringServicesRestartRequired(requests);
+    // Push configs before persisting: the stale config check must not see the new components, and a
+    // failed push must not leave them persisted.
+    updateAgentConfigsForAddedComponents(requests);
     // now doing actual work
     persistServiceComponentHosts(requests, isBlueprintProvisioned);
     m_topologyHolder.get().updateData(getAddedComponentsTopologyEvent(requests));
-    updateAgentConfigsForAddedComponents(requests);
   }
 
   /**
@@ -795,10 +797,10 @@ public class AmbariManagementControllerImpl implements AmbariManagementControlle
    * {@link ConfigHelper#getHostsAffectedByConfigTypes}). A host that gains a component may
    * therefore hold missing or stale configs for it, for example a new service whose configs were
    * saved before its host components existed. Recompute and push the configs of every host that
-   * received a component so the following INSTALL command sees the current desired configs.
+   * is about to receive a component so the following INSTALL command sees the current desired configs.
    * Hosts whose configs did not change are not sent an update.
    *
-   * @param requests the host component requests that were just persisted
+   * @param requests the host component requests that are about to be persisted
    * @throws AmbariException if the configs cannot be computed or published
    */
   void updateAgentConfigsForAddedComponents(Set<ServiceComponentHostRequest> requests)
