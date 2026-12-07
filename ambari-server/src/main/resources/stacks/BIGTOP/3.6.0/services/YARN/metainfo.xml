@@ -40,6 +40,7 @@
     <service>
       <name>MAPREDUCE2</name>
       <version>3.4.3-1</version>
+      <configuration-dir>configuration-mapred</configuration-dir>
     </service>
   </services>
 </metainfo>
