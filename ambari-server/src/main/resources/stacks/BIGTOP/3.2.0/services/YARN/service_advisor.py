@@ -1158,6 +1158,15 @@ class YARNRecommender(service_advisor.ServiceAdvisor):
       configurations, "capacity-scheduler", services
     )
 
+    managed_zookeeper = any(
+      service["StackServices"]["service_name"] == "ZOOKEEPER"
+      for service in services.get("services", [])
+    )
+    if managed_zookeeper:
+      quorum = self.getZKHostPortString(services)
+      if quorum:
+        putYarnSiteProperty("hadoop.zk.address", quorum)
+
     self.update_timeline_reader_address(
       configurations, services, "yarn.timeline-service.reader.webapp.address"
     )
