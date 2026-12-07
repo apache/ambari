@@ -4071,6 +4071,9 @@ public class KerberosHelperImpl implements KerberosHelper {
         StageUtils.getGson().toJson(commandParameters),
         hostParamsJson);
       for (ServiceComponent component : zookeeper.getServiceComponents().values()) {
+        if (component.isClientComponent()) {
+          continue;
+        }
         Set<String> hosts = component.getServiceComponentHosts().keySet();
         ActionExecutionContext exec = new ActionExecutionContext(
           cluster.getClusterName(),

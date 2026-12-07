@@ -68,6 +68,15 @@ def as_bool(value):
   return str(value or "").strip().lower() in ("1", "true", "yes")
 
 
+def zookeeper_service_user(principal, kerberos_enabled):
+  if not kerberos_enabled:
+    return "zookeeper"
+  user = principal.split("/")[0] if isinstance(principal, str) else ""
+  if not re.fullmatch(r"[A-Za-z0-9._-]+", user):
+    raise Fail("ZooKeeper Kerberos service name contains unsafe characters")
+  return user
+
+
 def validated_shell_path(value, name):
   value = str(value or "")
   if not re.fullmatch(r"/[A-Za-z0-9._/+:-]+", value):
@@ -736,9 +745,7 @@ zk_principal_name = default(
   "/configurations/zookeeper-env/zookeeper_principal_name",
   "zookeeper/_HOST@EXAMPLE.COM",
 )
-zk_principal_user = zk_principal_name.split("/")[0]
-if not re.fullmatch(r"[A-Za-z0-9._-]+", zk_principal_user):
-  raise Fail("ZooKeeper Kerberos service name contains unsafe characters")
+zk_principal_user = zookeeper_service_user(zk_principal_name, security_enabled)
 
 # ranger hive plugin section start
 
