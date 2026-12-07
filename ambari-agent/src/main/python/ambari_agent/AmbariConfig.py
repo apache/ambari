@@ -48,7 +48,7 @@ connection_timeout=10
 
 [agent]
 prefix={ps}tmp{ps}ambari-agent
-tmp_dir={ps}tmp{ps}ambari-agent{ps}tmp
+tmp_dir={ps}var{ps}lib{ps}ambari-agent{ps}tmp
 data_cleanup_interval=86400
 data_cleanup_max_age=2592000
 data_cleanup_max_size_MB = 100
