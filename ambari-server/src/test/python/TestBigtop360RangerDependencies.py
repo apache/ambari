@@ -52,13 +52,17 @@ class TestBigtop360RangerDependencies(unittest.TestCase):
     child = admin_dependencies(self.child)
     self.assertEqual([DEPENDENCY], [item.findtext("name") for item in parent])
     self.assertEqual([DEPENDENCY], [item.findtext("name") for item in child])
-    self.assertIsNone(parent[0].find("conditions"))
+    self.assertEqual(2, len(parent[0].findall("conditions/condition")))
     self.assertEqual("host", child[0].findtext("scope"))
     self.assertEqual("true", child[0].findtext("auto-deploy/enabled"))
     self.assertEqual([], self.child.findall(".//deleted"))
     self.assertEqual("2.8.0-1", self.child.findtext("version"))
 
   def test_infra_dependency_requires_both_runtime_solr_flags(self):
+    self.assertEqual(
+      ET.tostring(admin_dependencies(self.parent)[0].find("conditions")),
+      ET.tostring(admin_dependencies(self.child)[0].find("conditions")),
+    )
     conditions = admin_dependencies(self.child)[0].findall("conditions/condition")
     self.assertEqual(2, len(conditions))
     properties = set()
@@ -101,12 +105,9 @@ class TestBigtop360RangerDependencies(unittest.TestCase):
     self.assertEqual(set(inherited), set(overrides))
     for family, packages in inherited.items():
       with self.subTest(os_family=family):
-        self.assertIn(
-          ("ambari-infra-solr-client", "should_install_infra_solr_client"),
-          packages,
-        )
+        self.assertNotIn("ambari-infra-solr-client", [item[0] for item in packages])
         self.assertEqual(
-          [item for item in packages if item[0] != "ambari-infra-solr-client"],
+          packages,
           overrides[family],
         )
         self.assertEqual(3, len(overrides[family]))
