@@ -1379,6 +1379,22 @@ public class AmbariManagementControllerTest {
   }
 
   @Test
+  public void testExistingHostComponentStaysRestartRequiredWhenAnotherIsCreated() throws Exception {
+    String cluster1 = getUniqueName();
+    String host1 = getUniqueName();
+    Cluster cluster = createHdfsClusterWithSavedConfigs(cluster1, host1);
+    createServiceComponent(cluster1, "HDFS", "DATANODE", State.INIT);
+    createServiceComponentHost(cluster1, "HDFS", "NAMENODE", host1, null);
+    Service hdfs = cluster.getService("HDFS");
+    hdfs.getServiceComponent("NAMENODE").getServiceComponentHost(host1).setRestartRequired(true);
+
+    createServiceComponentHost(cluster1, "HDFS", "DATANODE", host1, null);
+
+    assertTrue(hdfs.getServiceComponent("NAMENODE").getServiceComponentHost(host1).isRestartRequired());
+    assertFalse(hdfs.getServiceComponent("DATANODE").getServiceComponentHost(host1).isRestartRequired());
+  }
+
+  @Test
   public void testHostComponentIsNotPersistedWhenAgentConfigsCannotBePushed() throws Exception {
     String cluster1 = getUniqueName();
     String host1 = getUniqueName();
