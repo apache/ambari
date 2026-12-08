@@ -85,7 +85,9 @@ public class AgentConfigsHolder extends AgentHostDataHolder<AgentConfigsUpdateEv
 
   @Override
   protected AgentConfigsUpdateEvent handleUpdate(AgentConfigsUpdateEvent current, AgentConfigsUpdateEvent update) {
-    return update;
+    // Compare hashes, not events: sensitive values are encrypted in the cached event but not in the update.
+    boolean unchanged = getHash(update, encryptor.getEncryptionKey()).equals(current.getHash());
+    return unchanged ? null : update;
   }
 
   public void updateData(Long clusterId, List<Long> hostIds) throws AmbariException {
