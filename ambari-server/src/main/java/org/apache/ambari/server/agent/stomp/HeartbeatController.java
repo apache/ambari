@@ -17,6 +17,8 @@
  */
 package org.apache.ambari.server.agent.stomp;
 
+import java.util.Collections;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,6 +49,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.MessageMapping;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.annotation.SendToUser;
 import org.springframework.stereotype.Controller;
 
@@ -69,6 +72,7 @@ public class HeartbeatController {
   private final ExecutorService executor;
   private final ScheduledExecutorService scheduledExecutorService;
   private final UnitOfWork unitOfWork;
+  private final Configuration configuration;
 
   @Autowired
   private AgentsRegistrationQueue agentsRegistrationQueue;
@@ -79,16 +83,43 @@ public class HeartbeatController {
     unitOfWork = injector.getInstance(UnitOfWork.class);
     agentSessionManager = injector.getInstance(AgentSessionManager.class);
 
-    Configuration configuration = injector.getInstance(Configuration.class);
+    configuration = injector.getInstance(Configuration.class);
     queue = new LinkedBlockingQueue(configuration.getAgentsRegistrationQueueSize());
     executor = new ThreadPoolExecutor(configuration.getRegistrationThreadPoolSize(),
         configuration.getRegistrationThreadPoolSize(), 0L, TimeUnit.MILLISECONDS, queue, threadFactoryExecutor);
     scheduledExecutorService = Executors.newScheduledThreadPool(1, threadFactoryTimeout);
   }
 
-  @MessageMapping("/register")
-  public CompletableFuture<RegistrationResponse> register(@Header String simpSessionId, Register message)
+  public CompletableFuture<RegistrationResponse> register(String simpSessionId, Register message)
       throws WebApplicationException, InvalidStateTransitionException, AmbariException {
+    return register(simpSessionId, Collections.emptyMap(), message);
+  }
+
+  @MessageMapping("/register")
+  public CompletableFuture<RegistrationResponse> register(
+      @Header(SimpMessageHeaderAccessor.SESSION_ID_HEADER) String simpSessionId,
+      @Header(value = SimpMessageHeaderAccessor.SESSION_ATTRIBUTES, required = false) Map<String, Object> sessionAttributes,
+      Register message)
+      throws WebApplicationException, InvalidStateTransitionException, AmbariException {
+    if (configuration.isTwoWaySsl()) {
+      Object identity = sessionAttributes != null
+          ? sessionAttributes.get(AgentCertificateIdentity.SESSION_ATTRIBUTE_KEY) : null;
+      String hostname = message != null ? message.getHostname() : null;
+      if (!(identity instanceof AgentCertificateIdentity)
+          || !((AgentCertificateIdentity) identity).matchesHostname(hostname)) {
+        String reason = identity instanceof AgentCertificateIdentity
+            ? "Agent certificate identity does not match registering hostname"
+            : "Missing verified agent certificate identity";
+        LOG.warn("Rejecting agent registration for session {} and hostname {}: {}", simpSessionId, hostname, reason);
+        RegistrationResponse response = new RegistrationResponse();
+        response.setResponseId(-1);
+        response.setResponseStatus(RegistrationStatus.FAILED);
+        response.setExitStatus(1);
+        response.setLog(reason);
+        return CompletableFuture.completedFuture(response);
+      }
+    }
+
     CompletableFuture<RegistrationResponse> completableFuture = new CompletableFuture<>();
 
     Future<RegistrationResponse> future = executor.submit(() -> {

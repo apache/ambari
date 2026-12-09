@@ -19,7 +19,6 @@
 package org.apache.ambari.server.security;
 
 import java.io.IOException;
-import java.net.URL;
 import java.util.regex.Pattern;
 
 import javax.servlet.Filter;
@@ -29,6 +28,7 @@ import javax.servlet.ServletException;
 import javax.servlet.ServletRequest;
 import javax.servlet.ServletResponse;
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 
 import org.apache.ambari.server.configuration.Configuration;
 import org.slf4j.Logger;
@@ -36,8 +36,11 @@ import org.slf4j.LoggerFactory;
 
 public class SecurityFilter implements Filter {
 
-  //Allowed pathes for one way auth https
-  private static String CA = "/ca";
+  private static final Pattern CA_PATH = Pattern.compile("^/(?:cert/)?ca/?$");
+  private static final Pattern CONNECTION_INFO_PATH = Pattern.compile("^/connection_info$");
+  private static final Pattern CERTIFICATE_PATH = Pattern.compile("^/certs/[^/0-9][^/]*$");
+  private static final Pattern TRAVERSAL_SEGMENT = Pattern.compile("(^|/)\\.{1,2}(/|$)");
+  private static final Pattern ENCODED_PATH_CHARACTERS = Pattern.compile("%2f|%2e|%5c", Pattern.CASE_INSENSITIVE);
 
   private static Configuration config;
   private final static Logger LOG = LoggerFactory.getLogger(SecurityFilter.class);
@@ -48,60 +51,48 @@ public class SecurityFilter implements Filter {
 
   @Override
   public void doFilter(ServletRequest serReq, ServletResponse serResp,
-		FilterChain filtCh) throws IOException, ServletException {
+      FilterChain filtCh) throws IOException, ServletException {
 
     HttpServletRequest req = (HttpServletRequest) serReq;
-    String reqUrl = req.getRequestURL().toString();
-
-    LOG.debug("Filtering {} for security purposes", reqUrl);
-    if (serReq.getLocalPort() != config.getTwoWayAuthPort()) {
-      if (isRequestAllowed(reqUrl)) {
-        filtCh.doFilter(serReq, serResp);
-      }
-      else {
-        LOG.warn("This request is not allowed on this port: " + reqUrl);
-      }
+    LOG.debug("Filtering {} for security purposes", req.getRequestURI());
+    if (!isRequestAllowed(req)) {
+      LOG.warn("Request with scheme {} and URI {} is not allowed for certificate enrollment",
+          req.getScheme(), req.getRequestURI());
+      ((HttpServletResponse) serResp).sendError(HttpServletResponse.SC_FORBIDDEN);
+      return;
     }
-	  else {
-      LOG.debug("Request can continue on secure port {}", serReq.getLocalPort());
-      filtCh.doFilter(serReq, serResp);
-    }
+    filtCh.doFilter(serReq, serResp);
   }
 
   @Override
   public void init(FilterConfig arg0) throws ServletException {
   }
 
-  private boolean isRequestAllowed(String reqUrl) {
-    try {
-      URL url = new URL(reqUrl);
-      if (!"https".equals(url.getProtocol())) {
-        LOG.warn(String.format("Request %s is not using HTTPS", reqUrl));
+  private boolean isRequestAllowed(HttpServletRequest req) {
+    if (!"https".equalsIgnoreCase(req.getScheme())) {
+      return false;
+    }
+
+    String path = req.getRequestURI();
+    if (path == null) {
+      return false;
+    }
+
+    String contextPath = req.getContextPath();
+    if (contextPath != null && !contextPath.isEmpty()) {
+      if (!path.startsWith(contextPath)) {
         return false;
       }
-
-      if (Pattern.matches("/cert/ca(/?)", url.getPath())) {
-        return true;
-      }
-
-      if (Pattern.matches("/connection_info", url.getPath())) {
-          return true;
-      }
-
-      if (Pattern.matches("/certs/[^/0-9][^/]*", url.getPath())) {
-        return true;
-      }
-
-      if (Pattern.matches("/resources/.*", url.getPath())) {
-        return true;
-      }
-
-    } catch (Exception e) {
-      LOG.warn("Exception while validating if request is secure " +
-        e);
+      path = path.substring(contextPath.length());
     }
-    LOG.warn("Request " + reqUrl + " doesn't match any pattern.");
-    return false;
+
+    if (path.isEmpty() || !path.startsWith("/") || path.contains("\\") || path.contains("//")
+        || TRAVERSAL_SEGMENT.matcher(path).find() || ENCODED_PATH_CHARACTERS.matcher(path).find()) {
+      return false;
+    }
+
+    return CA_PATH.matcher(path).matches() || CONNECTION_INFO_PATH.matcher(path).matches()
+        || CERTIFICATE_PATH.matcher(path).matches();
   }
 
   public static void init(Configuration instance) {

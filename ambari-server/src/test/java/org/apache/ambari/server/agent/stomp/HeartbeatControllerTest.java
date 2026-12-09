@@ -29,11 +29,18 @@ import static org.easymock.EasyMock.expect;
 import static org.easymock.EasyMock.replay;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Matchers.any;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.ambari.server.H2DatabaseCleaner;
 import org.apache.ambari.server.Role;
@@ -42,6 +49,8 @@ import org.apache.ambari.server.actionmanager.ActionManagerTestHelper;
 import org.apache.ambari.server.actionmanager.HostRoleCommand;
 import org.apache.ambari.server.actionmanager.HostRoleCommandFactory;
 import org.apache.ambari.server.agent.AgentReportsProcessor;
+import org.apache.ambari.server.agent.AgentSessionManager;
+import org.apache.ambari.server.agent.HeartBeatHandler;
 import org.apache.ambari.server.agent.HeartBeat;
 import org.apache.ambari.server.agent.HeartBeatResponse;
 import org.apache.ambari.server.agent.HeartbeatTestHelper;
@@ -50,6 +59,7 @@ import org.apache.ambari.server.agent.RegistrationResponse;
 import org.apache.ambari.server.agent.RegistrationStatus;
 import org.apache.ambari.server.api.services.AmbariMetaInfo;
 import org.apache.ambari.server.audit.AuditLogger;
+import org.apache.ambari.server.configuration.Configuration;
 import org.apache.ambari.server.events.publishers.STOMPUpdatePublisher;
 import org.apache.ambari.server.orm.GuiceJpaInitializer;
 import org.apache.ambari.server.orm.InMemoryDefaultTestModule;
@@ -61,21 +71,44 @@ import org.apache.ambari.server.state.HostState;
 import org.apache.ambari.server.state.Service;
 import org.apache.ambari.server.state.ServiceComponentHost;
 import org.apache.ambari.server.state.State;
+import org.apache.ambari.server.state.cluster.ClustersImpl;
 import org.apache.ambari.server.state.fsm.InvalidStateTransitionException;
 import org.easymock.EasyMock;
 import org.junit.After;
 import org.junit.Before;
+import org.junit.BeforeClass;
+import org.junit.ClassRule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import org.mockito.Mockito;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.inject.Guice;
 import com.google.inject.Inject;
 import com.google.inject.Injector;
+import com.google.inject.persist.UnitOfWork;
 
 import junit.framework.Assert;
 
 public class HeartbeatControllerTest {
+  @ClassRule
+  public static TemporaryFolder certificates = new TemporaryFolder();
+
+  private static AgentCertificateIdentity matchingIdentity;
+  private static AgentCertificateIdentity otherIdentity;
+  private CertificateRegistrationFixture certificateRegistration;
+
+  @BeforeClass
+  public static void generateCertificates() throws Exception {
+    matchingIdentity = AgentCertificateIdentity.fromCertificate(
+        AgentCertificateTestUtils.certificate(certificates, "OU=" + DummyHostname1));
+    otherIdentity = AgentCertificateIdentity.fromCertificate(
+        AgentCertificateTestUtils.certificate(certificates, "OU=other.example.com"));
+  }
+
   private static final Logger LOG = LoggerFactory.getLogger(HeartbeatControllerTest.class);
   private Injector injector;
   private Clusters clusters;
@@ -118,8 +151,164 @@ public class HeartbeatControllerTest {
 
   @After
   public void teardown() throws Exception {
+    if (certificateRegistration != null) {
+      certificateRegistration.close();
+    }
+    shutdownRegistrationExecutors(heartbeatController);
     H2DatabaseCleaner.clearDatabaseAndStopPersistenceService(injector);
     EasyMock.reset(auditLogger);
+  }
+
+  @Test
+  public void registersAgentWithMatchingCertificateIdentity() throws Exception {
+    CertificateRegistrationFixture fixture = certificateFixture();
+    Register register = fixture.register();
+    RegistrationResponse response = fixture.controller.register("session-1",
+        fixture.attributes(matchingIdentity), register).get(5, TimeUnit.SECONDS);
+    Assert.assertSame(fixture.response, response);
+    Mockito.verify(fixture.handler).handleRegistration(register);
+    Mockito.verify(fixture.sessions).register("session-1", fixture.host);
+  }
+
+  @Test
+  public void rejectsMismatchedCertificateIdentity() throws Exception {
+    CertificateRegistrationFixture fixture = certificateFixture();
+    fixture.assertRejected(fixture.attributes(otherIdentity), fixture.register(),
+        "Agent certificate identity does not match registering hostname");
+  }
+
+  @Test
+  public void rejectsMissingCertificateIdentity() throws Exception {
+    CertificateRegistrationFixture fixture = certificateFixture();
+    fixture.assertRejected(Collections.emptyMap(), fixture.register(), "Missing verified agent certificate identity");
+  }
+
+  @Test
+  public void rejectsNullSessionAttributes() throws Exception {
+    CertificateRegistrationFixture fixture = certificateFixture();
+    fixture.assertRejected(null, fixture.register(), "Missing verified agent certificate identity");
+  }
+
+  @Test
+  public void rejectsUnverifiedIdentityAttribute() throws Exception {
+    CertificateRegistrationFixture fixture = certificateFixture();
+    fixture.assertRejected(fixture.attributes(DummyHostname1), fixture.register(),
+        "Missing verified agent certificate identity");
+  }
+
+  @Test
+  public void rejectsNullRegistrationMessage() throws Exception {
+    CertificateRegistrationFixture fixture = certificateFixture();
+    fixture.assertRejected(fixture.attributes(matchingIdentity), null,
+        "Agent certificate identity does not match registering hostname");
+  }
+
+  @Test
+  public void rejectsNullAndBlankRegistrationHostnames() throws Exception {
+    CertificateRegistrationFixture fixture = certificateFixture();
+    for (String hostname : new String[] {null, "", "  "}) {
+      Register register = fixture.register();
+      register.setHostname(hostname);
+      fixture.assertRejected(fixture.attributes(matchingIdentity), register,
+          "Agent certificate identity does not match registering hostname");
+    }
+  }
+
+  @Test
+  public void compatibilityOverloadRequiresIdentityWhenTwoWaySslIsEnabled() throws Exception {
+    CertificateRegistrationFixture fixture = certificateFixture();
+    CompletableFuture<RegistrationResponse> result = fixture.controller.register("session-1", fixture.register());
+    assertTrue(result.isDone());
+    assertEquals(RegistrationStatus.FAILED, result.get().getResponseStatus());
+    Mockito.verifyZeroInteractions(fixture.handler, fixture.sessions, fixture.unitOfWork, fixture.clusters);
+  }
+
+  @Test
+  public void legacyRegistrationWorksWithoutCertificateWhenTwoWaySslIsDisabled() throws Exception {
+    CertificateRegistrationFixture fixture = certificateFixture();
+    Mockito.when(fixture.configuration.isTwoWaySsl()).thenReturn(false);
+    Register register = fixture.register();
+    Assert.assertSame(fixture.response, fixture.controller.register("session-1", register).get(5, TimeUnit.SECONDS));
+    Mockito.verify(fixture.handler).handleRegistration(register);
+    Mockito.verify(fixture.sessions).register("session-1", fixture.host);
+  }
+
+  @Test
+  public void validRegistrationCanFollowRejectedRegistration() throws Exception {
+    CertificateRegistrationFixture fixture = certificateFixture();
+    fixture.assertRejected(fixture.attributes(otherIdentity), fixture.register(),
+        "Agent certificate identity does not match registering hostname");
+    Assert.assertSame(fixture.response, fixture.controller.register("session-1",
+        fixture.attributes(matchingIdentity), fixture.register()).get(5, TimeUnit.SECONDS));
+  }
+
+  private CertificateRegistrationFixture certificateFixture() throws Exception {
+    certificateRegistration = new CertificateRegistrationFixture();
+    return certificateRegistration;
+  }
+
+  private static void shutdownRegistrationExecutors(HeartbeatController controller) throws Exception {
+    for (String name : new String[] {"executor", "scheduledExecutorService"}) {
+      Field field = HeartbeatController.class.getDeclaredField(name);
+      field.setAccessible(true);
+      ExecutorService executor = (ExecutorService) field.get(controller);
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+    }
+  }
+
+  private static class CertificateRegistrationFixture {
+    private final Configuration configuration = Mockito.mock(Configuration.class);
+    private final HeartBeatHandler handler = Mockito.mock(HeartBeatHandler.class);
+    private final AgentSessionManager sessions = Mockito.mock(AgentSessionManager.class);
+    private final ClustersImpl clusters = Mockito.mock(ClustersImpl.class);
+    private final UnitOfWork unitOfWork = Mockito.mock(UnitOfWork.class);
+    private final Host host = Mockito.mock(Host.class);
+    private final RegistrationResponse response = new RegistrationResponse();
+    private final HeartbeatController controller;
+
+    private CertificateRegistrationFixture() throws Exception {
+      Injector injector = Mockito.mock(Injector.class);
+      Mockito.when(injector.getInstance(Configuration.class)).thenReturn(configuration);
+      Mockito.when(injector.getInstance(HeartBeatHandler.class)).thenReturn(handler);
+      Mockito.when(injector.getInstance(AgentSessionManager.class)).thenReturn(sessions);
+      Mockito.when(injector.getInstance(ClustersImpl.class)).thenReturn(clusters);
+      Mockito.when(injector.getInstance(UnitOfWork.class)).thenReturn(unitOfWork);
+      Mockito.when(configuration.isTwoWaySsl()).thenReturn(true);
+      Mockito.when(configuration.getAgentsRegistrationQueueSize()).thenReturn(10);
+      Mockito.when(configuration.getRegistrationThreadPoolSize()).thenReturn(1);
+      Mockito.when(clusters.getHost(DummyHostname1)).thenReturn(host);
+      response.setResponseStatus(RegistrationStatus.OK);
+      Mockito.when(handler.handleRegistration(any(Register.class))).thenReturn(response);
+      controller = new HeartbeatController(injector);
+    }
+
+    private Register register() {
+      Register register = new Register();
+      register.setHostname(DummyHostname1);
+      return register;
+    }
+
+    private Map<String, Object> attributes(Object identity) {
+      return Collections.singletonMap(AgentCertificateIdentity.SESSION_ATTRIBUTE_KEY, identity);
+    }
+
+    private void assertRejected(Map<String, Object> attributes, Register register, String reason) throws Exception {
+      CompletableFuture<RegistrationResponse> result = controller.register("session-1", attributes, register);
+      assertTrue(result.isDone());
+      RegistrationResponse rejected = result.get(5, TimeUnit.SECONDS);
+      assertEquals(RegistrationStatus.FAILED, rejected.getResponseStatus());
+      assertEquals(-1, rejected.getResponseId());
+      assertEquals(1, rejected.getExitStatus());
+      JsonNode serialized = new ObjectMapper().valueToTree(rejected);
+      assertEquals(1, serialized.get("exitstatus").intValue());
+      assertEquals(reason, serialized.get("log").textValue());
+      Mockito.verifyZeroInteractions(handler, sessions, unitOfWork, clusters);
+    }
+
+    private void close() throws Exception {
+      shutdownRegistrationExecutors(controller);
+    }
   }
 
   @Test

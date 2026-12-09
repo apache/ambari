@@ -19,6 +19,7 @@ package org.apache.ambari.server.configuration.spring;
 
 import javax.servlet.ServletContext;
 
+import org.apache.ambari.server.agent.stomp.AgentCertificateHandshakeInterceptor;
 import org.apache.ambari.server.agent.stomp.HeartbeatController;
 import org.apache.ambari.server.events.DefaultMessageEmitter;
 import org.apache.ambari.server.events.listeners.requests.STOMPUpdateListener;
@@ -71,6 +72,7 @@ public class AgentStompConfig extends AbstractWebSocketMessageBrokerConfigurer {
   @Override
   public void registerStompEndpoints(StompEndpointRegistry registry) {
     registry.addEndpoint("/v1").setHandshakeHandler(getHandshakeHandler())
+        .addInterceptors(new AgentCertificateHandshakeInterceptor(configuration))
         .setAllowedOriginPatterns("*");
 
   }

@@ -21,6 +21,7 @@ package org.apache.ambari.server.api.rest;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 
 import javax.ws.rs.Consumes;
@@ -41,8 +42,12 @@ import org.apache.ambari.server.bootstrap.BSResponse;
 import org.apache.ambari.server.bootstrap.BootStrapImpl;
 import org.apache.ambari.server.bootstrap.BootStrapStatus;
 import org.apache.ambari.server.bootstrap.SshHostInfo;
+import org.apache.ambari.server.security.authorization.AuthorizationHelper;
+import org.apache.ambari.server.security.authorization.ResourceType;
+import org.apache.ambari.server.security.authorization.RoleAuthorization;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.Authentication;
 
 import com.google.inject.Inject;
 
@@ -69,7 +74,7 @@ public class BootStrapResource {
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML})
   public BSResponse bootStrap(SshHostInfo sshInfo, @Context UriInfo uriInfo) {
-    
+    authorize();
     normalizeHosts(sshInfo);
 
     BSResponse resp = bsImpl.runBootStrap(sshInfo);
@@ -91,6 +96,7 @@ public class BootStrapResource {
   @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML})
   public BootStrapStatus getBootStrapStatus(@PathParam("requestId")
     long requestId, @Context UriInfo info) {
+    authorize();
     BootStrapStatus status = bsImpl.getStatus(requestId);
     if (status == null)
       throw new WebApplicationException(Response.Status.NO_CONTENT);
@@ -106,6 +112,7 @@ public class BootStrapResource {
   @Path("/hosts")
   @Produces(MediaType.APPLICATION_JSON)
   public List<BSHostStatus> getBootStrapHosts(@Context UriInfo uriInfo) {
+    authorize();
     List<BSHostStatus> allStatus = bsImpl.getHostInfo(null);
 
     if (0 == allStatus.size())
@@ -122,7 +129,7 @@ public class BootStrapResource {
   @Path("/hosts")
   @Produces(MediaType.APPLICATION_JSON)
   public List<BSHostStatus> getBootStrapHosts(SshHostInfo info, @Context UriInfo uriInfo) {
-
+    authorize();
     List<BSHostStatus> allStatus = bsImpl.getHostInfo(info.getHosts());
 
     if (0 == allStatus.size())
@@ -132,6 +139,17 @@ public class BootStrapResource {
   }
   
   
+  private void authorize() {
+    Authentication authentication = AuthorizationHelper.getAuthentication();
+    if (authentication == null || !authentication.isAuthenticated()) {
+      throw new WebApplicationException(Response.Status.UNAUTHORIZED);
+    }
+    if (!AuthorizationHelper.isAuthorized(authentication, ResourceType.CLUSTER, null,
+        EnumSet.of(RoleAuthorization.HOST_ADD_DELETE_HOSTS))) {
+      throw new WebApplicationException(Response.Status.FORBIDDEN);
+    }
+  }
+
   private void normalizeHosts(SshHostInfo info) {
     List<String> validHosts = new ArrayList<>();
     List<String> newHosts = new ArrayList<>();
