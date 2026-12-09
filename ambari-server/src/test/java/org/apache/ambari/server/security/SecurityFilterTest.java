@@ -20,9 +20,12 @@ package org.apache.ambari.server.security;
 
 import static junit.framework.Assert.assertEquals;
 import static junit.framework.Assert.assertNull;
+import static junit.framework.Assert.assertSame;
 import static org.easymock.EasyMock.createNiceMock;
 
 import java.io.IOException;
+
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.ambari.server.configuration.Configuration;
 import org.apache.ambari.server.state.stack.OsFamily;
@@ -49,60 +52,137 @@ public class SecurityFilterTest {
 
   @Test
   public void mustFilterNonHttpsRequests() throws Exception {
-    SecurityFilter filter = new SecurityFilter();
-    MockHttpServletRequest request = this.getDefaultRequest();
-    request.setRequestURI("/certs/");
-    request.setScheme("http");
-    MockHttpServletResponse response = new MockHttpServletResponse();
-    request.setLocalPort(8440);
-    MockFilterChain chain = new MockFilterChain();
-    filter.doFilter(request, response, chain);
-    assertNull(chain.getRequest());
-    assertNull(chain.getResponse());
+    for (String path : new String[] {"/ca", "/ca/", "/cert/ca"}) {
+      for (int port : new int[] {8440, 8441}) {
+        MockHttpServletRequest request = getDefaultRequest();
+        request.setRequestURI(path);
+        request.setScheme("http");
+        request.setServerPort(port);
+        request.setLocalPort(port);
+        assertForbidden(request);
+      }
+    }
   }
 
   @Test
-  public void mustAllowSecurePortRequests() throws Exception {
-    SecurityFilter filter = new SecurityFilter();
-    MockHttpServletResponse response = new MockHttpServletResponse();
-    MockHttpServletRequest request = this.getDefaultRequest();
-    request.setServerPort(8441);
-    request.setLocalPort(8441);
-    request.setRequestURI("/certs/");
-    MockFilterChain chain = new MockFilterChain();
-    filter.doFilter(request, response, chain);
-    assertEquals(request, chain.getRequest());
-    assertEquals(response, chain.getResponse());
+  public void mustAllowEnrollmentRequests() throws Exception {
+    for (String path : new String[] {
+        "/ca", "/ca/", "/cert/ca", "/cert/ca/", "/connection_info", "/certs/www.andromeda-01.com"}) {
+      for (int port : new int[] {8440, 8441}) {
+        MockHttpServletRequest request = getDefaultRequest();
+        request.setRequestURI(path);
+        request.setServerPort(port);
+        request.setLocalPort(port);
+        assertAllowed(request);
+      }
+    }
   }
 
   @Test
   public void mustAllowCertCreationRequests() throws Exception {
-    SecurityFilter filter = new SecurityFilter();
-    MockHttpServletResponse response = new MockHttpServletResponse();
-    MockHttpServletRequest request = this.getDefaultRequest();
+    MockHttpServletRequest request = getDefaultRequest();
     request.setRequestURI("/certs/www.andromeda-01.com");
     request.setMethod("POST");
-    MockFilterChain chain = new MockFilterChain();
-    filter.doFilter(request, response, chain);
-    assertEquals(request, chain.getRequest());
-    assertEquals(response, chain.getResponse());
+    assertAllowed(request);
   }
 
   @Test
-  public void mustAllowCertCaGetRequests() throws Exception {
+  public void mustAllowCaseInsensitiveHttpsScheme() throws Exception {
+    MockHttpServletRequest request = getDefaultRequest();
+    request.setRequestURI("/cert/ca");
+    request.setScheme("HTTPS");
+    assertAllowed(request);
+  }
+
+  @Test
+  public void mustRejectDisallowedPathsOnBothPorts() throws Exception {
+    for (String path : new String[] {
+        "/resources/foo", "/bootstrap", "/clusters", "/agent/stomp/v1", "/certs/",
+        "/certs/0host", "/ca/extra", "/cert/ca/extra", "/connection_info/", "/certs/host/extra"}) {
+      for (int port : new int[] {8440, 8441}) {
+        MockHttpServletRequest request = getDefaultRequest();
+        request.setRequestURI(path);
+        request.setServerPort(port);
+        request.setLocalPort(port);
+        assertForbidden(request);
+      }
+    }
+  }
+
+  @Test
+  public void mustRejectUnsafePathsOnBothPorts() throws Exception {
+    for (String path : new String[] {
+        null, "", "cert/ca", "//cert/ca", "/cert//ca", "/certs/host\\name",
+        "/certs/.", "/certs/..", "/ca/../bootstrap", "/ca/%2e%2e/bootstrap", "/ca%2fextra",
+        "/cert/ca/../bootstrap", "/./cert/ca",
+        "/certs/host%2f..", "/certs/host%2Fname", "/certs/%2e%2e", "/certs/host%2Ename",
+        "/certs/host%5cname", "/certs/host%5Cname"}) {
+      for (int port : new int[] {8440, 8441}) {
+        MockHttpServletRequest request = getDefaultRequest();
+        request.setRequestURI(path);
+        request.setServerPort(port);
+        request.setLocalPort(port);
+        assertForbidden(request);
+      }
+    }
+  }
+
+  @Test
+  public void mustAllowContextRelativeEnrollmentPaths() throws Exception {
+    for (String path : new String[] {
+        "/ca", "/ca/", "/cert/ca", "/cert/ca/", "/connection_info", "/certs/www.andromeda-01.com"}) {
+      MockHttpServletRequest request = getDefaultRequest();
+      request.setContextPath("/ambari");
+      request.setRequestURI("/ambari" + path);
+      assertAllowed(request);
+    }
+  }
+
+  @Test
+  public void mustRejectInvalidContextRelativePaths() throws Exception {
+    for (String path : new String[] {
+        "/ambari", "/ambari/", "/other/cert/ca", "/ambaricert/ca", "/ambari//cert/ca",
+        "/ambari/certs/..", "/ambari/certs/host%2F.."}) {
+      MockHttpServletRequest request = getDefaultRequest();
+      request.setContextPath("/ambari");
+      request.setRequestURI(path);
+      assertForbidden(request);
+    }
+  }
+
+  @Test
+  public void mustValidateRequestUriDespiteAllowedServletPath() throws Exception {
+    MockHttpServletRequest request = getDefaultRequest();
+    request.setRequestURI("/bootstrap");
+    request.setServletPath("/cert/ca");
+    assertForbidden(request);
+  }
+
+  private void assertAllowed(MockHttpServletRequest request) throws Exception {
     SecurityFilter filter = new SecurityFilter();
     MockHttpServletResponse response = new MockHttpServletResponse();
-    MockHttpServletRequest request = this.getDefaultRequest();
-    request.setRequestURI("/cert/ca/");
     MockFilterChain chain = new MockFilterChain();
     filter.doFilter(request, response, chain);
-    assertEquals(request, chain.getRequest());
-    assertEquals(response, chain.getResponse());
+    assertEquals(HttpServletResponse.SC_OK, response.getStatus());
+    assertSame(request, chain.getRequest());
+    assertSame(response, chain.getResponse());
+  }
+
+  private void assertForbidden(MockHttpServletRequest request) throws Exception {
+    SecurityFilter filter = new SecurityFilter();
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    MockFilterChain chain = new MockFilterChain();
+    filter.doFilter(request, response, chain);
+    assertEquals("Unexpected status for " + request.getRequestURI(),
+        HttpServletResponse.SC_FORBIDDEN, response.getStatus());
+    assertNull(chain.getRequest());
+    assertNull(chain.getResponse());
   }
 
   private MockHttpServletRequest getDefaultRequest() {
     MockHttpServletRequest request = new MockHttpServletRequest();
     request.setServerPort(8440);
+    request.setLocalPort(8440);
     request.setMethod("GET");
     request.setServerName("www.andromeda-01.com");
     request.setScheme("https");

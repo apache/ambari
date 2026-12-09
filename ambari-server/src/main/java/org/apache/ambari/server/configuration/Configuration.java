@@ -563,7 +563,7 @@ public class Configuration {
    */
   @Markdown(description = "Determines whether two-way SSL should be used between Ambari Server and Ambari Agents so that the agents must also use SSL.")
   public static final ConfigurationProperty<String> SRVR_TWO_WAY_SSL = new ConfigurationProperty<>(
-      "security.server.two_way_ssl", "false");
+      "security.server.two_way_ssl", "true");
 
   /**
    * The port that the Ambari Server will use to communicate with the agents over SSL.
