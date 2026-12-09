@@ -25,6 +25,7 @@ import org.apache.ambari.server.H2DatabaseCleaner;
 import org.apache.ambari.server.RandomPortJerseyTest;
 import org.apache.ambari.server.orm.GuiceJpaInitializer;
 import org.apache.ambari.server.orm.InMemoryDefaultTestModule;
+import org.apache.ambari.server.security.TestAuthenticationFactory;
 import org.apache.ambari.server.utils.StageUtils;
 import org.codehaus.jettison.json.JSONException;
 import org.junit.After;
@@ -32,16 +33,24 @@ import org.junit.Before;
 import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import com.google.inject.AbstractModule;
 import com.google.inject.Guice;
 import com.google.inject.Injector;
 import com.sun.jersey.api.client.Client;
+import com.sun.jersey.api.client.ClientResponse;
 import com.sun.jersey.api.client.UniformInterfaceException;
 import com.sun.jersey.api.client.WebResource;
 import com.sun.jersey.api.client.config.ClientConfig;
 import com.sun.jersey.api.client.config.DefaultClientConfig;
+import com.sun.jersey.api.core.ResourceConfig;
 import com.sun.jersey.api.json.JSONConfiguration;
+import com.sun.jersey.spi.container.ContainerRequest;
+import com.sun.jersey.spi.container.ContainerRequestFilter;
+import com.sun.jersey.spi.container.ContainerResponse;
+import com.sun.jersey.spi.container.ContainerResponseFilter;
 import com.sun.jersey.spi.container.servlet.ServletContainer;
 import com.sun.jersey.test.framework.WebAppDescriptor;
 
@@ -53,9 +62,28 @@ public class PersistServiceTest extends RandomPortJerseyTest {
   Injector injector;
   protected Client client;
 
+  public static class TestAuthenticationFilter implements ContainerRequestFilter, ContainerResponseFilter {
+    private static volatile Authentication authentication;
+
+    @Override
+    public ContainerRequest filter(ContainerRequest request) {
+      SecurityContextHolder.clearContext();
+      SecurityContextHolder.getContext().setAuthentication(authentication);
+      return request;
+    }
+
+    @Override
+    public ContainerResponse filter(ContainerRequest request, ContainerResponse response) {
+      SecurityContextHolder.clearContext();
+      return response;
+    }
+  }
+
   public  PersistServiceTest() {
     super(new WebAppDescriptor.Builder(PACKAGE_NAME).servletClass(ServletContainer.class)
         .initParam("com.sun.jersey.api.json.POJOMappingFeature", "true")
+        .initParam(ResourceConfig.PROPERTY_CONTAINER_REQUEST_FILTERS, TestAuthenticationFilter.class.getName())
+        .initParam(ResourceConfig.PROPERTY_CONTAINER_RESPONSE_FILTERS, TestAuthenticationFilter.class.getName())
         .build());
   }
 
@@ -71,6 +99,8 @@ public class PersistServiceTest extends RandomPortJerseyTest {
   @Override
   @Before
   public void setUp() throws Exception {
+    TestAuthenticationFilter.authentication = TestAuthenticationFactory.createAdministrator();
+    SecurityContextHolder.getContext().setAuthentication(TestAuthenticationFilter.authentication);
     super.setUp();
     injector = Guice.createInjector(new InMemoryDefaultTestModule(), new MockModule());
     injector.getInstance(GuiceJpaInitializer.class);
@@ -79,8 +109,13 @@ public class PersistServiceTest extends RandomPortJerseyTest {
   @Override
   @After
   public void tearDown() throws Exception {
-    super.tearDown();
-    H2DatabaseCleaner.clearDatabaseAndStopPersistenceService(injector);
+    try {
+      super.tearDown();
+      H2DatabaseCleaner.clearDatabaseAndStopPersistenceService(injector);
+    } finally {
+      TestAuthenticationFilter.authentication = null;
+      SecurityContextHolder.clearContext();
+    }
   }
 
   @Test
@@ -102,5 +137,17 @@ public class PersistServiceTest extends RandomPortJerseyTest {
     output = webResource.get(String.class);
     Assert.assertEquals("t", output);
     LOG.info("Value for xyx " + output);
+  }
+
+  @Test
+  public void testUnauthenticatedPersistRequestRejected() {
+    TestAuthenticationFilter.authentication = null;
+    SecurityContextHolder.clearContext();
+    ClientConfig clientConfig = new DefaultClientConfig();
+    clientConfig.getFeatures().put(JSONConfiguration.FEATURE_POJO_MAPPING, Boolean.TRUE);
+    client = Client.create(clientConfig);
+    WebResource webResource = client.resource(String.format("http://localhost:%d/persist", getTestPort()));
+    ClientResponse response = webResource.get(ClientResponse.class);
+    Assert.assertEquals(401, response.getStatus());
   }
 }

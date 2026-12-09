@@ -34,10 +34,12 @@ import javax.ws.rs.core.Response;
 import javax.xml.bind.JAXBException;
 
 import org.apache.ambari.annotations.ApiIgnore;
+import org.apache.ambari.server.security.authorization.AuthorizationHelper;
 import org.apache.ambari.server.state.fsm.InvalidStateTransitionException;
 import org.apache.ambari.server.utils.StageUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.Authentication;
 
 import com.google.inject.Inject;
 
@@ -57,6 +59,7 @@ public class PersistKeyValueService {
   public Response update(String keyValues)
       throws WebApplicationException, InvalidStateTransitionException,
       JAXBException, IOException {
+    requireAuthenticatedUser();
     LOG.debug("Received message from UI {}", keyValues);
     Map<String, String> keyValuesMap = StageUtils.fromJson(keyValues, Map.class);
     /* Call into the heartbeat handler */
@@ -71,6 +74,7 @@ public class PersistKeyValueService {
   @PUT @ApiIgnore // until documented
   @Produces("text/plain")
   public String store(String values) throws IOException, JAXBException {
+    requireAuthenticatedUser();
     LOG.debug("Received message from UI {}", values);
     Collection<String> valueCollection = StageUtils.fromJson(values, Collection.class);
     Collection<String> keys = new ArrayList<>(valueCollection.size());
@@ -86,6 +90,7 @@ public class PersistKeyValueService {
   @Produces("text/plain")
   @Path("{keyName}")
   public String getKey( @PathParam("keyName") String keyName) {
+    requireAuthenticatedUser();
     LOG.debug("Looking for keyName {}", keyName);
     return persistKeyVal.getValue(keyName);
   }
@@ -93,9 +98,16 @@ public class PersistKeyValueService {
   @GET @ApiIgnore // until documented
   @Produces("text/plain")
   public String getAllKeyValues() throws JAXBException, IOException {
+    requireAuthenticatedUser();
     Map<String, String> ret = persistKeyVal.getAllKeyValues();
     String stringRet = StageUtils.jaxbToString(ret);
     LOG.debug("Returning {}", stringRet);
     return stringRet;
+  }
+  private void requireAuthenticatedUser() {
+    Authentication authentication = AuthorizationHelper.getAuthentication();
+    if (authentication == null || !authentication.isAuthenticated()) {
+      throw new WebApplicationException(Response.Status.UNAUTHORIZED);
+    }
   }
 }

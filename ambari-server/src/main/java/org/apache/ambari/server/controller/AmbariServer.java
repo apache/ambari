@@ -25,6 +25,7 @@ import java.net.Authenticator;
 import java.net.BindException;
 import java.net.PasswordAuthentication;
 import java.net.URL;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Enumeration;
 import java.util.Map;
@@ -32,6 +33,9 @@ import java.util.logging.LogManager;
 
 import javax.crypto.BadPaddingException;
 import javax.servlet.DispatcherType;
+import javax.servlet.http.HttpServlet;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 
 import org.apache.ambari.server.AmbariException;
 import org.apache.ambari.server.StateRecoveryManager;
@@ -42,6 +46,7 @@ import org.apache.ambari.server.agent.HeartBeatHandler;
 import org.apache.ambari.server.api.AmbariErrorHandler;
 import org.apache.ambari.server.api.AmbariPersistFilter;
 import org.apache.ambari.server.api.ContentTypeOverrideFilter;
+import org.apache.ambari.server.api.GsonJsonProvider;
 import org.apache.ambari.server.api.MethodOverrideFilter;
 import org.apache.ambari.server.api.UserNameOverrideFilter;
 import org.apache.ambari.server.api.rest.BootStrapResource;
@@ -107,6 +112,7 @@ import org.apache.ambari.server.security.AmbariViewsSecurityHeaderFilter;
 import org.apache.ambari.server.security.CertificateManager;
 import org.apache.ambari.server.security.SecurityFilter;
 import org.apache.ambari.server.security.authorization.Users;
+import org.apache.ambari.server.security.unsecured.rest.AgentServerReachability;
 import org.apache.ambari.server.security.unsecured.rest.CertificateDownload;
 import org.apache.ambari.server.security.unsecured.rest.CertificateSign;
 import org.apache.ambari.server.security.unsecured.rest.ConnectionInfo;
@@ -139,6 +145,7 @@ import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.server.SessionIdManager;
 import org.eclipse.jetty.server.SslConnectionFactory;
+import org.eclipse.jetty.server.handler.ContextHandlerCollection;
 import org.eclipse.jetty.server.handler.HandlerCollection;
 import org.eclipse.jetty.server.handler.RequestLogHandler;
 import org.eclipse.jetty.server.handler.gzip.GzipHandler;
@@ -158,6 +165,7 @@ import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.context.support.ClassPathXmlApplicationContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.ContextLoaderListener;
+import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.context.request.RequestContextListener;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.filter.DelegatingFilterProxy;
@@ -173,12 +181,18 @@ import com.google.inject.Scopes;
 import com.google.inject.Singleton;
 import com.google.inject.name.Named;
 import com.google.inject.persist.Transactional;
+import com.sun.jersey.api.core.DefaultResourceConfig;
+import com.sun.jersey.api.core.PackagesResourceConfig;
+import com.sun.jersey.api.core.ResourceConfig;
+import com.sun.jersey.api.json.JSONConfiguration;
 import com.sun.jersey.spi.container.servlet.ServletContainer;
 
 
 @Singleton
 public class AmbariServer {
   public static final String VIEWS_URL_PATTERN = "/api/v1/views/*";
+  static final String AGENT_ONE_WAY_CONNECTOR_NAME = "agent-one-way";
+  static final String AGENT_TWO_WAY_CONNECTOR_NAME = "agent-two-way";
   private static final Logger LOG = LoggerFactory.getLogger(AmbariServer.class);
 
   /**
@@ -377,26 +391,14 @@ public class AmbariServer {
 
       certMan.initRootCert();
 
-      // the agent communication (heartbeats, registration, etc) is stateless
-      // and does not use sessions.
-      ServletContextHandler agentroot = new ServletContextHandler(
-          serverForAgent, "/", ServletContextHandler.NO_SESSIONS);
-
       AnnotationConfigWebApplicationContext agentApiContext = new AnnotationConfigWebApplicationContext();
       agentApiContext.setParent(parentSpringAppContext);
-
-      if (configs.isAgentApiGzipped()) {
-        configureHandlerCompression(agentroot);
-      }
-      agentroot.addEventListener(new ContextLoaderListener(agentApiContext));
+      serverForAgent.setHandler(configureAgentServerHandlers(agentApiContext, agentDispatcherServlet,
+          injector.getInstance(AmbariPersistFilter.class)));
 
       ServletHolder rootServlet = root.addServlet(DefaultServlet.class, "/");
       rootServlet.setInitParameter("dirAllowed", "false");
       rootServlet.setInitParameter("precompressed", "gzip=.gz");
-      rootServlet.setInitOrder(1);
-
-      /* Configure default servlet for agent server */
-      rootServlet = agentroot.addServlet(DefaultServlet.class, "/");
       rootServlet.setInitOrder(1);
 
       // Conditionally adds security-related headers to all HTTP responses.
@@ -427,42 +429,25 @@ public class AmbariServer {
       root.addFilter(new FilterHolder(springSecurityFilter), "/api/*", DISPATCHER_TYPES);
       root.addFilter(new FilterHolder(new UserNameOverrideFilter()), "/api/v1/users/*", DISPATCHER_TYPES);
 
-      // session-per-request strategy for agents
-      agentroot.addFilter(new FilterHolder(injector.getInstance(AmbariPersistFilter.class)), "/agent/*", DISPATCHER_TYPES);
-      agentroot.addFilter(SecurityFilter.class, "/*", DISPATCHER_TYPES);
-
       Map<String, String> configsMap = configs.getConfigsMap();
 
-      // Agents download cert on on-way connector but always communicate on
+      // Agents download cert on one-way connector but always communicate on
       // two-way connector for server-agent communication
       ServerConnector agentOneWayConnector = createSelectChannelConnectorForAgent(serverForAgent, configs.getOneWayAuthPort(), false, agentAcceptors);
+      agentOneWayConnector.setName(AGENT_ONE_WAY_CONNECTOR_NAME);
       ServerConnector agentTwoWayConnector = createSelectChannelConnectorForAgent(serverForAgent, configs.getTwoWayAuthPort(), configs.isTwoWaySsl(), agentAcceptors);
+      agentTwoWayConnector.setName(AGENT_TWO_WAY_CONNECTOR_NAME);
 
       serverForAgent.addConnector(agentOneWayConnector);
       serverForAgent.addConnector(agentTwoWayConnector);
 
-      ServletHolder sh = new ServletHolder(ServletContainer.class);
-      sh.setInitParameter("com.sun.jersey.config.property.resourceConfigClass",
-          "com.sun.jersey.api.core.PackagesResourceConfig");
-
-      sh.setInitParameter("com.sun.jersey.config.property.packages",
-        "org.apache.ambari.server.api.rest;" +
-          "org.apache.ambari.server.api.services;" +
-          "org.apache.ambari.eventdb.webservice;" +
-          "org.apache.ambari.server.api");
-
-      sh.setInitParameter("com.sun.jersey.api.json.POJOMappingFeature", "true");
+      ServletHolder sh = new ServletHolder(new ServletContainer(createClientApiResourceConfig()));
       root.addServlet(sh, "/api/v1/*");
       sh.setInitOrder(2);
 
       ServletHolder springDispatcherServlet = new ServletHolder("springDispatcherServlet", apiDispatcherServlet);
       springDispatcherServlet.setInitOrder(3);
       root.addServlet(springDispatcherServlet, "/api/stomp/*");
-
-      ServletHolder agentSpringDispatcherServlet =
-          new ServletHolder("agentSpringDispatcherServlet", agentDispatcherServlet);
-      agentSpringDispatcherServlet.setInitOrder(2);
-      agentroot.addServlet(agentSpringDispatcherServlet, "/agent/stomp/*");
 
       SecurityContextHolder.setStrategyName(SecurityContextHolder.MODE_INHERITABLETHREADLOCAL);
 
@@ -486,27 +471,8 @@ public class AmbariServer {
 
       server.setHandler(handlerList);
 
-      ServletHolder agent = new ServletHolder(ServletContainer.class);
-      agent.setInitParameter("com.sun.jersey.config.property.resourceConfigClass",
-          "com.sun.jersey.api.core.PackagesResourceConfig");
-      agent.setInitParameter("com.sun.jersey.config.property.packages",
-          "org.apache.ambari.server.agent.rest;" + "org.apache.ambari.server.api");
-      agent.setInitParameter("com.sun.jersey.api.json.POJOMappingFeature", "true");
-      agentroot.addServlet(agent, "/agent/v1/*");
-      agent.setInitOrder(3);
-
       injector.getInstance(HeartBeatHandler.class).start();
       LOG.info("********** Started Heartbeat handler **********");
-
-      ServletHolder cert = new ServletHolder(ServletContainer.class);
-      cert.setInitParameter("com.sun.jersey.config.property.resourceConfigClass",
-          "com.sun.jersey.api.core.PackagesResourceConfig");
-      cert.setInitParameter("com.sun.jersey.config.property.packages",
-          "org.apache.ambari.server.security.unsecured.rest;" + "org.apache.ambari.server.api");
-
-      cert.setInitParameter("com.sun.jersey.api.json.POJOMappingFeature", "true");
-      agentroot.addServlet(cert, "/*");
-      cert.setInitOrder(4);
 
       File resourcesDirectory = new File(configs.getResourceDirPath());
       ServletHolder resources = new ServletHolder(DefaultServlet.class);
@@ -835,6 +801,71 @@ public class AmbariServer {
 
     /* Configure web app context */
     root.setResourceBase(configs.getWebAppDir());
+  }
+
+  static ResourceConfig createAgentCertResourceConfig() {
+    ResourceConfig config = new DefaultResourceConfig(AgentServerReachability.class,
+        CertificateDownload.class, CertificateSign.class, ConnectionInfo.class, GsonJsonProvider.class);
+    config.getFeatures().put(JSONConfiguration.FEATURE_POJO_MAPPING, Boolean.TRUE);
+    return config;
+  }
+
+  static ResourceConfig createClientApiResourceConfig() {
+    ResourceConfig config = new PackagesResourceConfig(Collections.<String, Object>singletonMap(
+        PackagesResourceConfig.PROPERTY_PACKAGES, new String[] {
+            "org.apache.ambari.server.api.rest",
+            "org.apache.ambari.server.api.services",
+            "org.apache.ambari.eventdb.webservice"}));
+    config.getClasses().add(GsonJsonProvider.class);
+    config.getFeatures().put(JSONConfiguration.FEATURE_POJO_MAPPING, Boolean.TRUE);
+    return config;
+  }
+
+  /** Keeps stateless certificate enrollment and agent communication on separate connectors. */
+  ContextHandlerCollection configureAgentServerHandlers(WebApplicationContext agentApiContext,
+      DispatcherServlet agentDispatcherServlet, AmbariPersistFilter persistFilter) {
+    ServletContextHandler agentOneWayContext = new ServletContextHandler(ServletContextHandler.NO_SESSIONS);
+    agentOneWayContext.setContextPath("/");
+    agentOneWayContext.setVirtualHosts(new String[] {"@" + AGENT_ONE_WAY_CONNECTOR_NAME});
+
+    ServletContextHandler agentTwoWayContext = new ServletContextHandler(ServletContextHandler.NO_SESSIONS);
+    agentTwoWayContext.setContextPath("/");
+    agentTwoWayContext.setVirtualHosts(new String[] {"@" + AGENT_TWO_WAY_CONNECTOR_NAME});
+
+    if (configs.isAgentApiGzipped()) {
+      configureHandlerCompression(agentOneWayContext);
+      configureHandlerCompression(agentTwoWayContext);
+    }
+
+    ServletHolder oneWayDefaultServlet = agentOneWayContext.addServlet(DefaultServlet.class, "/");
+    oneWayDefaultServlet.setInitParameter("dirAllowed", "false");
+    oneWayDefaultServlet.setInitOrder(1);
+    agentOneWayContext.addFilter(SecurityFilter.class, "/*", DISPATCHER_TYPES);
+
+    ServletHolder cert = new ServletHolder(new ServletContainer(createAgentCertResourceConfig()));
+    cert.setInitOrder(2);
+    agentOneWayContext.addServlet(cert, "/*");
+
+    agentTwoWayContext.addEventListener(new ContextLoaderListener(agentApiContext));
+    // Override service so every unmapped HTTP method returns 404.
+    ServletHolder twoWayDefaultServlet = new ServletHolder(new HttpServlet() {
+      @Override
+      protected void service(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        response.sendError(HttpServletResponse.SC_NOT_FOUND);
+      }
+    });
+    twoWayDefaultServlet.setInitOrder(1);
+    agentTwoWayContext.addServlet(twoWayDefaultServlet, "/");
+    agentTwoWayContext.addFilter(new FilterHolder(persistFilter), "/agent/*", DISPATCHER_TYPES);
+
+    ServletHolder agentSpringDispatcherServlet =
+        new ServletHolder("agentSpringDispatcherServlet", agentDispatcherServlet);
+    agentSpringDispatcherServlet.setInitOrder(2);
+    agentTwoWayContext.addServlet(agentSpringDispatcherServlet, "/agent/stomp/*");
+
+    ContextHandlerCollection handlers = new ContextHandlerCollection();
+    handlers.setHandlers(new Handler[] {agentOneWayContext, agentTwoWayContext});
+    return handlers;
   }
 
   /**
