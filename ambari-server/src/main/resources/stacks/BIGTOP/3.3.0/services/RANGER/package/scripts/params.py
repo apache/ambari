@@ -750,10 +750,18 @@ keyadmin_user_password = config["configurations"]["ranger-env"][
 upstream_bootstrap_keyadmin_password = "keyadmin"
 
 # atlas admin user password
+ranger_tagsync_atlasrest_enabled = strict_bool(
+  default("/configurations/ranger-tagsync-site/ranger.tagsync.source.atlasrest", False),
+  "ranger-tagsync-site/ranger.tagsync.source.atlasrest",
+)
 atlas_admin_password = default(
   "/configurations/atlas-env/atlas.admin.password", None
 )
-if is_ranger_tagsync_host and stack_supports_ranger_tagsync_ssl_xml_support:
+if (
+  is_ranger_tagsync_host
+  and stack_supports_ranger_tagsync_ssl_xml_support
+  and ranger_tagsync_atlasrest_enabled
+):
   atlas_admin_password = require_nonempty_secret(
     atlas_admin_password, "atlas-env/atlas.admin.password"
   )

@@ -66,12 +66,15 @@ class RangerTagsync(Script):
         group=params.unix_group,
       )
 
-      if params.stack_supports_ranger_tagsync_ssl_xml_support:
-        Logger.info("Stack support Atlas user for Tagsync, creating keystore for same.")
+      if (
+        params.stack_supports_ranger_tagsync_ssl_xml_support
+        and params.ranger_tagsync_atlasrest_enabled
+      ):
+        Logger.info("Creating Atlas user keystore for the enabled Tagsync Atlas REST source.")
         self.create_atlas_user_keystore(env)
       else:
         Logger.info(
-          "Stack does not support Atlas user for Tagsync, skipping keystore creation for same."
+          "Tagsync Atlas REST source is disabled or unsupported; skipping its user keystore."
         )
 
       File(
