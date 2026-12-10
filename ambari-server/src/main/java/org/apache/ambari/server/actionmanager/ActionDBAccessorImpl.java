@@ -137,6 +137,9 @@ public class ActionDBAccessorImpl implements ActionDBAccessor {
   Provider<ManagedDependencyRuntimePlanner> managedDependencyRuntimePlanner;
 
   @Inject
+  private Provider<org.apache.ambari.server.agent.ManagedJavaRuntimeService> managedJavaRuntimeService;
+
+  @Inject
   ManagedDependencyCredentialManager managedDependencyCredentialManager;
 
   @Inject
@@ -435,6 +438,14 @@ public class ActionDBAccessorImpl implements ActionDBAccessor {
         hostRoleCommandEntities.add(hostRoleCommandEntity);
 
         hostRoleCommand.setTaskId(hostRoleCommandEntity.getTaskId());
+        if (managedJavaRuntimeService != null && hostRoleCommand.getExecutionCommandWrapper() != null) {
+          org.apache.ambari.server.agent.ExecutionCommand javaCommand =
+              hostRoleCommand.getExecutionCommandWrapper().getExecutionCommand();
+          if (clusterEntity != null || org.apache.ambari.server.agent.ManagedJavaRuntimeService.DEFAULT_PREPARATION_ROLE.equals(javaCommand.getRole())) {
+            managedJavaRuntimeService.get().bindTask(clusterEntity == null ? null : clusters.getClusterById(clusterId),
+                javaCommand, requestId, stageId);
+          }
+        }
         managedDependencyRuntimePlanner.get().applyDeferredCustomLifecycleState(hostRoleCommand);
         managedDependencyRuntimePlanner.get().planPreparationCommands(hostRoleCommand);
         managedDependencyRuntimePlanner.get().associatePreparationTask(hostRoleCommand);

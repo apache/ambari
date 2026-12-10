@@ -24,6 +24,8 @@ from resource_management import Hook
 import itertools
 import getpass
 import os
+import shlex
+import xml.etree.ElementTree as ET
 
 
 @patch.object(Hook, "run_custom_hook", new=MagicMock())
@@ -31,6 +33,40 @@ import os
     new=MagicMock(return_value=("Suse", "11", "Final")))
 class TestHookBeforeInstall(RMFTestCase):
   TMP_PATH = "/tmp/hbase-hbase"
+
+  @patch.object(getpass, "getuser", new=MagicMock(return_value="some_user"))
+  @patch("tempfile.mkdtemp", new=MagicMock(return_value="/tmp/jdk_tmp_dir"))
+  def test_hadoop_environment_renders_selected_task_java(self):
+    _, configs_path = self._get_test_paths(RMFTestCase.TARGET_STACK_HOOKS, None)
+    metadata = os.path.join(os.path.dirname(__file__),
+        "../../../../../main/resources/stacks/BIGTOP/3.2.0/services/HDFS/configuration/hadoop-env.xml")
+    template = next(prop.findtext("value") for prop in ET.parse(metadata).getroot().findall("property")
+                    if prop.findtext("name") == "content")
+    for feature in (8, 11, 17):
+      with self.subTest(feature=feature):
+        config = self.get_config_file(configs_path, "default.json")
+        home = "/opt/managed/java%d space'$(touch unexpected-command)" % feature
+        config["ambariLevelParams"]["java_home"] = home
+        config["ambariLevelParams"]["java_version"] = str(feature)
+        config["configurations"]["hadoop-env"]["content"] = template
+        with patch("os.path.exists", side_effect=lambda path: path == "/etc/hadoop/conf"), \
+            patch("os.path.isfile", side_effect=[False, True, True, True, True]):
+          self.executeScript(
+            "before-ANY/scripts/hook.py", classname="BeforeAnyHook", command="hook",
+            target=RMFTestCase.TARGET_STACK_HOOKS, config_dict=config,
+            call_mocks=itertools.cycle([(0, "1000")]),
+          )
+        files = [resource for resource in RMFTestCase.env.resource_list
+                 if resource.__class__.__name__ == "File"
+                 and resource.name == "/etc/hadoop/conf/hadoop-env.sh"]
+        self.assertEqual(1, len(files))
+        source = files[0].arguments["content"]
+        self.assertEqual(shlex.quote(home), source.context["java_home_shell"])
+        self.assertEqual(feature, source.context["java_feature_version"])
+        rendered = source.get_content()
+        self.assertIn("export JAVA_HOME=" + shlex.quote(home), rendered)
+        self.assertIn('if [ "%d" = "17" ]; then' % feature, rendered)
+        self.assertNotIn('"$JAVA_HOME/bin/java" -version', rendered)
 
   @patch.object(getpass, "getuser", new=MagicMock(return_value="some_user"))
   @patch("tempfile.mkdtemp", new=MagicMock(return_value="/tmp/jdk_tmp_dir"))

@@ -32,7 +32,10 @@ const mocks = vi.hoisted(() => ({
   regenerateKeytabs: vi.fn(),
   updateConfigGroup: vi.fn(),
   updateHostComponents: vi.fn(),
+  prepareAddHostJava: vi.fn(),
 }));
+
+vi.mock("./addHostJavaRuntime", () => ({ prepareAddHostJava: mocks.prepareAddHostJava }));
 
 vi.mock("../../../api/hostsApi", () => ({
   HostsApi: {
@@ -151,12 +154,26 @@ describe("Add Host Review and deployment", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.flushStateToDb.mockResolvedValue(undefined);
+    mocks.prepareAddHostJava.mockResolvedValue(undefined);
     mocks.registerHostToComponent.mockResolvedValue({ data: {} });
     mocks.updateConfigGroup.mockResolvedValue({});
     mocks.updateHostComponents.mockResolvedValue({ Requests: { id: 10 } });
   });
 
   afterEach(() => cleanup());
+
+  it("blocks host assignment and installation when Java preparation is unverified", async () => {
+    mocks.prepareAddHostJava.mockRejectedValueOnce(new Error("JDK preparation is incomplete"));
+    renderWithWizard(<AddHostReview />, baseState());
+    fireEvent.click(screen.getByRole("button", { name: "DEPLOY" }));
+    await screen.findByText("JDK preparation is incomplete");
+    expect(mocks.registerHostToComponent).not.toHaveBeenCalled();
+    expect(mocks.updateHostComponents).not.toHaveBeenCalled();
+    expect(mocks.handleNextImperitive).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(mocks.updateHostComponents).toHaveBeenCalledTimes(1));
+    expect(mocks.prepareAddHostJava).toHaveBeenCalledTimes(2);
+  });
 
   it("blocks installation on config-group failure and resumes completed stages", async () => {
     mocks.updateConfigGroup

@@ -20,6 +20,8 @@ import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
+  // SockJS uses the Node global alias when its browser transport is bundled.
+  define: { global: 'globalThis' },
   plugins: [react()],
   base:"./",
   test: {

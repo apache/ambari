@@ -17,9 +17,50 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { buildBlueprintExport } from "./blueprintExport";
+import { buildBlueprintExport, buildBlueprintConfigurations } from "./blueprintExport";
+import type { JavaRuntimeDraft } from "./javaRuntimeSelection";
 
 describe("cluster Blueprint export", () => {
+  const draft: JavaRuntimeDraft = { schema_version: 1, baseConfigTag: "source-tag", catalogRevision: "catalog-1", policy: {
+    schema_version: 1, cluster_default: { runtime_id: "java17" }, services: {
+      HDFS: { mode: "runtime", runtime_id: "java11" }, ZOOKEEPER: { mode: "cluster_default" },
+    },
+  } };
+  it("exports default and service choices without source workflow identities", () => {
+    const source = { MISC: { environment: { properties: {
+      policy: { propertyName: "java_runtime_policy", type: "cluster-env", value: "old-policy" },
+      references: { propertyName: "java_runtime_preparations", type: "cluster-env", value: "source-tasks", final: "true" },
+      base: { propertyName: "java_runtime_policy_base_tag", type: "cluster-env", value: "old-tag", final: "true" },
+      unrelated: { propertyName: "unrelated", type: "cluster-env", value: "keep", final: "true" },
+    } } } };
+    const before = structuredClone(source);
+    const result = buildBlueprintConfigurations(source, draft);
+    const env = result.find(value => value["cluster-env"])!["cluster-env"];
+    expect(JSON.parse(String(env.properties.java_runtime_policy))).toEqual(draft.policy);
+    expect(env.properties).toEqual({ java_runtime_policy: JSON.stringify(draft.policy), unrelated: "keep" });
+    expect(env.properties_attributes).toEqual({ isFinal: { unrelated: "true" } });
+    expect(source).toEqual(before);
+  });
+  it("adds a single cluster-env when choices exist only in the workflow draft", () => {
+    const result = buildBlueprintExport({ clusterName: "a", stackName: "BIGTOP", stackVersion: "3.3.0",
+      configProperties: {}, hosts: ["n1"], masterAssignments: [], selectedServiceNames: [],
+      serviceComponents: [], slaveAssignments: [], javaRuntimeDraft: draft });
+    expect(result.blueprint.configurations).toEqual([{ "cluster-env": {
+      properties: { java_runtime_policy: JSON.stringify(draft.policy) },
+    } }]);
+    expect(result.clusterTemplate.configurations).toEqual([]);
+  });
+  it("removes source receipts from saved configurations even without a new selection", () => {
+    const result = buildBlueprintConfigurations({ MISC: { environment: { properties: {
+      policy: { propertyName: "java_runtime_policy", type: "cluster-env", value: JSON.stringify(draft.policy) },
+      references: { propertyName: "java_runtime_preparations", type: "cluster-env", value: "[]" },
+      base: { propertyName: "java_runtime_policy_base_tag", type: "cluster-env", value: "source-tag" },
+    } } } });
+    expect(result[0]["cluster-env"].properties).toEqual({ java_runtime_policy: JSON.stringify(draft.policy) });
+  });
+  it("rejects an invalid managed draft instead of exporting a different JDK selection", () => {
+    expect(() => buildBlueprintConfigurations({}, { ...draft, schema_version: 2 } as unknown as JavaRuntimeDraft)).toThrow();
+  });
   it("groups equal host topologies and retains configs, clients, and ALL components", () => {
     const result = buildBlueprintExport({
       clusterName: "cluster1",

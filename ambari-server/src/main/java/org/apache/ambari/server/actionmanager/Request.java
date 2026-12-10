@@ -119,6 +119,7 @@ public class Request {
       Stage stage = stages.iterator().next();
       this.requestId = stage.getRequestId();
       this.clusterName = stage.getClusterName();
+      this.clusterId = stage.getClusterId();
       try {
         this.clusterId = clusters.getCluster(clusterName).getClusterId();
       } catch (Exception e) {

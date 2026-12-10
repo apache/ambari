@@ -31,6 +31,7 @@ import {
 } from "../../../Utils/hostWizard";
 import { ActionTypes } from "./wizardDataStore/types";
 import { wizardCheckpoint } from "../../ClusterWizard/installationProgress";
+import { prepareAddHostJava } from "./addHostJavaRuntime";
 
 function requestIdFrom(response: any): string | number | undefined {
   return response?.Requests?.id ?? response?.data?.Requests?.id ?? response?.id;
@@ -150,6 +151,8 @@ export default function AddHostReview() {
         wizardCheckpoint("addHost", "PREP"),
       ));
       await waitForKDCSession();
+      await prepareAddHostJava(clusterName, registeredHosts.map((host: any) => host.name),
+        get(state, "addHostSteps.HOST_STATUS.data.javaDefaultPreparation"));
 
       if (!hostsRegistered.current) {
         updateDeploymentStage("Adding hosts to the cluster");

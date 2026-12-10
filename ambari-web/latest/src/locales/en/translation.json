@@ -1,5 +1,49 @@
 
 {
+  "javaRuntime": {
+    "existing": {
+      "discard": "Discard unsaved JDK selection",
+      "otherService": "A JDK edit is active for another service. Return to that service to finish or inspect the original operation",
+      "save": "Save JDK selection",
+      "saved": "JDK selection saved. Running services have not switched. Restart when appropriate and verify the actual Java processes.",
+      "currentOnly": "JDK selection is editable only in the current version of the default configuration group.",
+      "restart": "This saves JDK selection separately from unsaved ordinary properties below. Missing service JDKs are prepared before a subsequent start or restart. Services are not restarted automatically."
+    },
+    "preparationErrors": {
+      "ARCHIVE_UNSAFE": "The JDK package could not be safely extracted.",
+      "ARTIFACT_MISSING": "No approved JDK package is available for this host.",
+      "CATALOG_INVALID": "The JDK catalog is invalid.",
+      "CHECKSUM_MISMATCH": "The JDK package checksum does not match the approved package.",
+      "DOWNLOAD_FAILED": "The JDK package could not be downloaded from the configured repository.",
+      "JAVA_NOT_EXECUTABLE": "The selected JDK could not run on this host.",
+      "OVERRIDE_CONFLICT": "A manual Java override conflicts with the selection.",
+      "PLATFORM_UNSUPPORTED": "The selected JDK does not support this host platform.",
+      "POLICY_INVALID": "The JDK preparation configuration is invalid.",
+      "PREPARATION_CANCELLED": "JDK preparation was cancelled.",
+      "PREPARATION_TIMEOUT": "JDK preparation timed out.",
+      "RESULT_IDENTITY_MISMATCH": "The JDK result is missing or does not match this task.",
+      "RUNTIME_MISMATCH": "The detected JDK version, vendor or architecture does not match the selection."
+    },
+    "preparation": {
+      "heading": "Prepare the cluster default JDK", "description": "Select and prepare the default JDK on all registered target hosts before deploying services.",
+      "prepare": "Prepare JDK", "unresolved": "The preparation request has not been confirmed. Do not submit it again until its status is recovered.",
+      "recover": "Check and recover",
+      "cancel": "Cancel preparation", "retryCancel": "Request cancellation again", "cancelling": "Cancellation is not yet confirmed. Checking the task state before allowing another preparation.",
+      "waitingForFinish": "Waiting for the host to confirm execution has ended",
+      "reloadDefault": "Reload current cluster default JDK",
+      "useCurrentSelection": "Continue with current selection after previous preparation",
+      "scopeChanged": "The target hosts or JDK changed. Return to the original selection to check the outstanding request.",
+      "error": "Could not confirm JDK preparation. Service deployment remains blocked.", "ready": "The default JDK is verified on every target host.",
+      "host": "Host", "status": "Preparation status", "waiting": "Waiting for task information",
+      "states": {"PENDING":"Pending","QUEUED":"Queued","IN_PROGRESS":"Preparing","HOLDING":"On hold","COMPLETED":"Completed","FAILED":"Failed","HOLDING_FAILED":"Failed, on hold","TIMEDOUT":"Timed out","HOLDING_TIMEDOUT":"Timed out, on hold","ABORTED":"Cancelled","SKIPPED_FAILED":"Failed and skipped"}
+    },
+    "heading": "Service JDK", "description": "Choose the cluster default or a compatible JDK for each service. Ambari verifies an existing installation or prepares the selected JDK before the service runs.",
+    "clusterDefault": "Cluster default", "legacy": "Keep existing configuration", "unsupported": "Keep existing configuration (no compatibility declaration)",
+    "loading": "Checking compatible JDKs…", "retry": "Retry", "reset": "Reload saved selections", "unavailable": "JDK choices could not be loaded. Existing configuration is preserved.",
+    "defaultPermission": "A cluster administrator must select the default JDK first.", "override": "Resolve the manual override for {{scope}}: {{home}} before selecting a managed JDK.",
+    "compatibility": "Compatibility details", "incompatible": "The selected JDK is unavailable for {{service}} on these hosts. Choose a compatible version.",
+    "errors": {"AGENT_UPGRADE_REQUIRED":"The target Agent must be upgraded and report managed JDK support.","POLICY_CONFLICT":"The configuration changed. Reload saved selections and review your edits.","CATALOG_INVALID":"The administrator JDK catalog is unavailable. Existing configuration is preserved.","FORBIDDEN":"You do not have permission to view these JDK choices.","PLATFORM_UNSUPPORTED":"No compatibility declaration for this service and platform.","ARTIFACT_MISSING":"No approved installation package for this platform.","TARGETS_REQUIRED":"Select target hosts first.","OVERRIDE_CONFLICT":"A manual Java override must be resolved.","DEFAULT_REQUIRED":"Select the cluster default first.","INVALID_JAVA_RUNTIME_RESPONSE":"The server returned incomplete or mismatched JDK choices.","OPTIONS_FAILED":"JDK choices could not be loaded."}
+  },
   "chartLegend": {"label":"Series","visible":"Showing {{shown}} / {{total}} series","help":"Click a name to show or hide that series. Only isolates it; collection continues.","showSeries":"Show series: {{name}}","hideSeries":"Hide series: {{name}}","onlySeries":"Show only: {{name}}","only":"Only","showAll":"Show all","allHidden":"All series are hidden"},
   "hostAlertBadge": { "description": "View alerts for {{host}}: {{critical}} critical, {{warning}} warning" },
   "workspaceNav": {"return":"Return to workspace","restorePage":"Restore the page you left"},

@@ -28,7 +28,7 @@ import React, {
 import { State, Action, ActionTypes } from "./types";
 import { reducer, initialState } from "./reducer";
 import { AppContext } from "../../../../store/context";
-import { forEach, get, isEmpty } from "lodash";
+import { forEach, get, isEmpty, isEqual } from "lodash";
 import { excludeServicesOnDisplay } from "../../../ClusterWizard/constants";
 import VersionsApi from "../../../../api/versionsApi";
 import { HostsApi } from "../../../../api/hostsApi";
@@ -46,6 +46,7 @@ interface AddHostContextProps {
   dispatch: Dispatch<Action>;
   stepWizardUtilities?: any;
   flushStateToDb?: any;
+  storeStepDataAndFlush?: (step: string, data: any) => Promise<void>;
   installedHosts: string[];
 }
 
@@ -76,6 +77,7 @@ export const AddHostProvider: React.FC<{
 
   const isDataPersisted = useRef(false);
   const stateRef = useRef<State>(initialState);
+  const explicitlyPersistedStateRef = useRef<State | null>(null);
   const currStepDataRef = useRef<Record<string, any>>({});
 
   const dispatch: Dispatch<Action> = (action) => {
@@ -260,6 +262,10 @@ export const AddHostProvider: React.FC<{
 
   useEffect(() => {
     if (isDataPersisted.current && !reentryRequired) {
+      if (explicitlyPersistedStateRef.current && isEqual(explicitlyPersistedStateRef.current, state)) {
+        explicitlyPersistedStateRef.current = null;
+        return;
+      }
       void queuePersistence(() => flushCurrentData(state, currStepData));
     }
   }, [state.addHostSteps, currStepData, reentryRequired]);
@@ -395,6 +401,15 @@ export const AddHostProvider: React.FC<{
     setReentryRequired(false);
   }
 
+  async function storeStepDataAndFlush(step: string, data: any) {
+    const action: Action = { type: ActionTypes.STORE_INFORMATION, payload: { step, data } };
+    const snapshot = reducer(stateRef.current, action);
+    stateRef.current = snapshot;
+    explicitlyPersistedStateRef.current = snapshot;
+    reducerDispatch(action);
+    await queuePersistence(() => flushCurrentData(snapshot, currStepDataRef.current));
+  }
+
   async function flushOnCancel() {
     await queuePersistence(async () => {
       if (!persistence) return;
@@ -481,6 +496,7 @@ export const AddHostProvider: React.FC<{
         dispatch,
         stepWizardUtilities,
         flushStateToDb,
+        storeStepDataAndFlush,
         installedHosts,
       }}
     >

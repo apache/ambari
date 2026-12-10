@@ -18,6 +18,8 @@
 
 import { flatten } from "lodash";
 import { formatValuesBeforeSave, minToInstall } from "./utils";
+import { JavaRuntimeError, parseJavaPolicy } from "../../api/javaRuntimeApi";
+import type { JavaRuntimeDraft } from "./javaRuntimeSelection";
 
 type BlueprintExportInput = {
   clusterName: string;
@@ -29,6 +31,7 @@ type BlueprintExportInput = {
   slaveAssignments: unknown[];
   stackName: string;
   stackVersion: string;
+  javaRuntimeDraft?: JavaRuntimeDraft | null;
 };
 
 type UnknownRecord = Record<string, unknown>;
@@ -59,7 +62,7 @@ function configType(property: UnknownRecord, sectionName: string) {
   return fileName.endsWith(".xml") ? fileName.slice(0, -4) : fileName;
 }
 
-export function buildBlueprintConfigurations(configProperties: UnknownRecord) {
+export function buildBlueprintConfigurations(configProperties: UnknownRecord, javaRuntimeDraft?: JavaRuntimeDraft | null) {
   const configurations = new Map<string, {
     properties: Record<string, unknown>;
     properties_attributes?: { isFinal: Record<string, string> };
@@ -93,6 +96,18 @@ export function buildBlueprintConfigurations(configProperties: UnknownRecord) {
     });
   });
 
+  const policy = javaRuntimeDraft ? parseJavaPolicy(javaRuntimeDraft.policy) : null;
+  if (javaRuntimeDraft && (javaRuntimeDraft.schema_version !== 1 || !policy)) throw new JavaRuntimeError("POLICY_INVALID");
+  const environment = configurations.get("cluster-env") || (policy ? { properties: {} as Record<string, unknown> } : undefined);
+  if (environment) {
+    // Task receipts and compare-and-set tags belong to the source deployment only.
+    for (const name of ["java_runtime_preparations", "java_runtime_policy_base_tag"]) {
+      delete environment.properties[name];
+      if ("properties_attributes" in environment) delete environment.properties_attributes?.isFinal[name];
+    }
+    if (policy) environment.properties.java_runtime_policy = JSON.stringify(policy);
+    configurations.set("cluster-env", environment);
+  }
   return [...configurations].map(([type, details]) => ({ [type]: details }));
 }
 
@@ -106,6 +121,7 @@ export function buildBlueprintExport({
   slaveAssignments,
   stackName,
   stackVersion,
+  javaRuntimeDraft,
 }: BlueprintExportInput) {
   const hostNames = [...new Set(hosts.map(hostName).filter(Boolean))];
   const componentsByHost = new Map(
@@ -196,7 +212,7 @@ export function buildBlueprintExport({
 
   return {
     blueprint: {
-      configurations: buildBlueprintConfigurations(configProperties),
+      configurations: buildBlueprintConfigurations(configProperties, javaRuntimeDraft),
       host_groups: hostGroups,
       Blueprints: {
         blueprint_name: clusterName,

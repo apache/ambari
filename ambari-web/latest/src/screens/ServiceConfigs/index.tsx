@@ -35,6 +35,7 @@ import { kerberos_properties } from "../../data/configs/services/kerberos_proper
 import { get, isEmpty, isObject, cloneDeep, map } from "lodash";
 import { Alert, Button, Card, Form, Spinner } from "react-bootstrap";
 import Config from "../CommonConfigs/Config";
+import ServiceJavaRuntime from "./ServiceJavaRuntime";
 import {
   addTabNames,
   fetchComponentHostNamesByComponent,
@@ -1591,6 +1592,16 @@ export default function ServiceConfigs({
                 )}
               </Alert>
             )}
+            <ServiceJavaRuntime key={`${runtimeKey}:${serviceName}`} clusterName={clusterName}
+              clusterId={Number(cluster?.cluster_id)} serviceName={serviceName}
+              canEdit={canModifyConfigs && isSubmitDisabled}
+              canEditDefault={isAuthorized('CLUSTER.MODIFY_CONFIGS')}
+                onSaved={() => {
+                  void getPropertiesValues(false);
+                  cachedServiceApi.fetchAllServiceComponents(clusterName, runtimeKey);
+                }}
+              current={configGroup === "Default" && !isComparing
+                && String(selectedVersion || defaultVersionNumber) === String(defaultVersionNumber)} />
             <Config
               configProperties={configProperties}
               setConfigProperties={setConfigProperties}

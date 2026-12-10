@@ -276,6 +276,9 @@ import com.google.inject.persist.Transactional;
 @Singleton
 public class AmbariManagementControllerImpl implements AmbariManagementController {
 
+  @Inject
+  private org.apache.ambari.server.agent.ManagedJavaRuntimeService managedJavaRuntimeService;
+
   private final static Logger LOG =
       LoggerFactory.getLogger(AmbariManagementControllerImpl.class);
   private final static Logger configChangeLog = LoggerFactory.getLogger("configchange");
@@ -1122,9 +1125,11 @@ public class AmbariManagementControllerImpl implements AmbariManagementControlle
 
       // If the user is trying to set any other cluster-wide property, ensure that user
       // has the appropriate authorization
+      Set<String> ignoredClusterChanges = new HashSet<>();
+      ignoredClusterChanges.add("recovery_enabled");
+      ignoredClusterChanges.addAll(validateAuthorizationToModifyJavaPolicy(cluster, request, propertyChanges));
       validateAuthorizationToModifyConfigurations(cluster, configType, propertyChanges,
-          Collections.singletonMap("cluster-env", Collections.singleton("recovery_enabled")),
-          false);
+          Collections.singletonMap("cluster-env", ignoredClusterChanges), false);
     }
     else {
       // If the user is trying to set any service-level property, ensure that user
@@ -1245,6 +1250,10 @@ public class AmbariManagementControllerImpl implements AmbariManagementControlle
   @Override
   public Config createConfig(Cluster cluster, StackId stackId, String type, Map<String, String> properties,
                              String versionTag, Map<String, Map<String, String>> propertiesAttributes, boolean refreshCluster) {
+
+    if (managedJavaRuntimeService != null) {
+      managedJavaRuntimeService.validateConfiguration(cluster, type, properties);
+    }
 
     Config config = configFactory.createNew(stackId, type, cluster, versionTag, properties,
         propertiesAttributes, refreshCluster);
@@ -2029,6 +2038,7 @@ public class AmbariManagementControllerImpl implements AmbariManagementControlle
           note = cr.getServiceConfigVersionNote();
           Config config = cluster.getConfig(configType, cr.getVersionTag());
           if (null != config) {
+            validateJavaPolicyActivation(cluster, config);
             configs.add(config);
           }
         }
@@ -5493,6 +5503,58 @@ public class AmbariManagementControllerImpl implements AmbariManagementControlle
    *                               <code>false</code>, if the configuration type is a cluster-level configuration
    * @throws AuthorizationException if the authenticated user is not authorized to change the requested configuration
    */
+  protected void validateJavaPolicyActivation(Cluster cluster, Config target) throws AuthorizationException {
+    if (!"cluster-env".equals(target.getType())) {
+      return;
+    }
+    Config current = cluster.getDesiredConfigByType("cluster-env");
+    Map<String, String> before = current == null ? Collections.emptyMap() : current.getProperties();
+    if (!org.apache.ambari.server.agent.ManagedJavaRuntimePolicyUpdate.changes(before, target.getProperties()).changed()) {
+      return;
+    }
+    ConfigurationRequest proposed = new ConfigurationRequest(cluster.getClusterName(), target.getType(), target.getTag(),
+        target.getProperties(), target.getPropertiesAttributes());
+    Map<String, String[]> changes = getPropertyChanges(cluster, proposed);
+    Set<String> ignored = validateAuthorizationToModifyJavaPolicy(cluster, proposed, changes);
+    validateAuthorizationToModifyConfigurations(cluster, "cluster-env", changes,
+        Collections.singletonMap("cluster-env", ignored), false);
+    if (managedJavaRuntimeService != null) {
+      managedJavaRuntimeService.validateConfiguration(cluster, "cluster-env", target.getProperties());
+    }
+  }
+
+  protected Set<String> validateAuthorizationToModifyJavaPolicy(Cluster cluster, ConfigurationRequest request,
+                                                               Map<String, String[]> propertyChanges)
+      throws AuthorizationException {
+    String policy = org.apache.ambari.server.agent.ManagedJavaRuntimeCatalog.POLICY_PROPERTY;
+    String base = org.apache.ambari.server.agent.ManagedJavaRuntimePolicyUpdate.BASE_TAG_PROPERTY;
+    String preparations = org.apache.ambari.server.agent.ManagedJavaRuntimeDeploymentGate.PROPERTY;
+    if (!"cluster-env".equals(request.getType()) || (!propertyChanges.containsKey(policy) && !propertyChanges.containsKey(preparations))) {
+      return Collections.emptySet();
+    }
+    Config current = cluster.getDesiredConfigByType("cluster-env");
+    Map<String, String> before = current == null ? Collections.emptyMap() : current.getProperties();
+    org.apache.ambari.server.agent.ManagedJavaRuntimePolicyUpdate.Changes changes =
+        org.apache.ambari.server.agent.ManagedJavaRuntimePolicyUpdate.changes(before, request.getProperties());
+    boolean clusterPermission = AuthorizationHelper.isAuthorized(ResourceType.CLUSTER, cluster.getResourceId(),
+        RoleAuthorization.CLUSTER_MODIFY_CONFIGS);
+    if (changes.clusterDefault()) {
+      if (!clusterPermission) {
+        throw new AuthorizationException("Cluster configuration permission is required to change the default Java policy");
+      }
+    } else if (!AuthorizationHelper.isAuthorized(ResourceType.CLUSTER, cluster.getResourceId(),
+        RoleAuthorization.SERVICE_MODIFY_CONFIGS)) {
+      throw new AuthorizationException("Service configuration permission is required to change service Java selections");
+    }
+    if (!clusterPermission && request.getPropertiesAttributes() != null
+        && !request.getPropertiesAttributes().isEmpty()
+        && !request.getPropertiesAttributes().equals(current == null ? null : current.getPropertiesAttributes())) {
+      throw new AuthorizationException("Service Java selection cannot change cluster configuration attributes");
+    }
+    return clusterPermission && propertyChanges.containsKey(preparations)
+        ? Set.of(policy, base, preparations) : Set.of(policy, base);
+  }
+
   private void validateAuthorizationToModifyConfigurations(Cluster cluster, String configType,
                                                            Map<String, String[]> propertyChanges,
                                                            Map<String, Set<String>> changesToIgnore,

@@ -189,9 +189,14 @@
     </file>
     <file>
       <fileMode>644</fileMode>
-      <source>${basedir}/target/jcepolicyinfo.jar</source>
+        <source>${basedir}/target/jcepolicyinfo.jar</source>
       <outputDirectory>/var/lib/ambari-agent/tools</outputDirectory>
     </file>
+      <file>
+        <fileMode>644</fileMode>
+        <source>${project.build.directory}/java-runtime-probe.jar</source>
+        <outputDirectory>/var/lib/ambari-agent/tools</outputDirectory>
+      </file>
     <file>
       <fileMode>755</fileMode>
       <source>conf/unix/ambari-sudo.sh</source>

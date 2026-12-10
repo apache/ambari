@@ -26,6 +26,7 @@ import shutil
 import tempfile
 import threading
 import json
+import time
 from collections import defaultdict
 from configparser import NoOptionError
 
@@ -46,6 +47,8 @@ from ambari_agent.Utils import Utils
 
 from ambari_agent.AgentException import AgentException
 from ambari_agent.PythonExecutor import PythonExecutor
+from ambari_agent.ManagedJavaRuntime import ManagedJavaRuntimePreparer, managed_java_failure
+from resource_management.libraries.functions.managed_java_runtime import JavaRuntimeValidationError
 
 
 logger = logging.getLogger()
@@ -473,11 +476,11 @@ class CustomServiceOrchestrator(object):
     ret = None
     json_path = None
     handle = None
+    managed_java_result = None
+    managed_deadline = None
 
     try:
       command = self.generate_command(command_header)
-      script_type = command["commandParams"]["script_type"]
-      script = command["commandParams"]["script"]
       timeout = int(command["commandParams"]["command_timeout"])
       cluster_id = str(command["clusterId"])
 
@@ -491,6 +494,19 @@ class CustomServiceOrchestrator(object):
 
       if forced_command_name is not None:  # If not supplied as an argument
         command_name = forced_command_name
+
+      if "managed_java_runtime" in command.get("commandParams", {}):
+        managed_deadline = time.monotonic() + timeout
+        managed_java_result = self._prepare_managed_java(command, command_name, timeout, cancel_event)
+
+      if command_name == self.CUSTOM_ACTION_COMMAND and command.get("role") == ManagedJavaRuntimePreparer.DEFAULT_PREPARATION_ROLE:
+        if managed_java_result is None or managed_java_result.get("status") != "READY":
+          raise JavaRuntimeValidationError("POLICY_INVALID", "Default Java preparation requires a verified result")
+        return {"stdout": "", "stderr": "", "exitcode": 0,
+                "structuredOut": json.dumps({"managed_java_runtime": managed_java_result})}
+
+      script_type = command["commandParams"]["script_type"]
+      script = command["commandParams"]["script"]
 
       if command_name and command_name == self.CUSTOM_ACTION_COMMAND:
         base_dir = self.file_cache.get_custom_actions_base_dir(command)
@@ -598,6 +614,11 @@ class CustomServiceOrchestrator(object):
           ][service_component_name]["STATUS"] = None
 
       for py_file, current_base_dir in filtered_py_file_list:
+        execution_timeout = timeout
+        if managed_deadline is not None:
+          execution_timeout = managed_deadline - time.monotonic()
+          if execution_timeout <= 0:
+            raise AgentException("Managed Java task exceeded the command timeout before script execution")
         log_info_on_failure = command_name not in self.DONT_DEBUG_FAILURES_FOR_COMMANDS
         script_params = [
           command_name,
@@ -618,7 +639,7 @@ class CustomServiceOrchestrator(object):
           script_params,
           tmpoutfile,
           tmperrfile,
-          timeout,
+          execution_timeout,
           tmpstrucoutfile,
           self.map_task_to_process,
           task_id,
@@ -649,6 +670,13 @@ class CustomServiceOrchestrator(object):
           with open(tmperrfile, "a") as f:
             f.write(cancel_reason)
 
+    except JavaRuntimeValidationError as error:
+      ret = {
+        "stdout": "Managed Java preparation failed: " + error.code,
+        "stderr": str(error),
+        "structuredOut": json.dumps({"managed_java_runtime": managed_java_failure(command, error.code)}),
+        "exitcode": 1,
+      }
     except Exception as e:
       exc_type, exc_obj, exc_tb = sys.exc_info()
       message = f"Caught an exception while executing custom service command: {exc_type}: {exc_obj}; {e}"
@@ -679,7 +707,35 @@ class CustomServiceOrchestrator(object):
         else:
           self.conditionally_remove_command_file(json_path, ret)
 
+    if managed_java_result is not None and ret is not None:
+      try:
+        structured = ret.get("structuredOut", "{}")
+        structured = json.loads(structured) if isinstance(structured, str) else structured
+        if isinstance(structured, dict):
+          structured["managed_java_runtime"] = managed_java_result
+          ret["structuredOut"] = json.dumps(structured)
+      except (TypeError, ValueError):
+        pass  # Do not turn malformed service output into successful output.
     return ret
+
+  def _prepare_managed_java(self, command, operation, timeout, cancel_event):
+    if operation in (None, "STOP", "STATUS"):
+      return None
+    from ambari_agent import hostname
+    try:
+      roots = json.loads(self.config.get("managed_java", "candidate_roots", '["/usr/lib/jvm", "/usr/java"]'))
+      homes = json.loads(self.config.get("managed_java", "candidate_homes", '[]'))
+    except (TypeError, ValueError):
+      raise JavaRuntimeValidationError("POLICY_INVALID", "Java candidate locations must be JSON lists")
+    if (not isinstance(roots, list) or not isinstance(homes, list)
+        or not all(isinstance(p, str) and os.path.isabs(p) for p in roots + homes)):
+      raise JavaRuntimeValidationError("POLICY_INVALID", "Java candidate locations must be lists")
+    preparer = ManagedJavaRuntimePreparer(
+      hostname.hostname(self.config),
+      self.config.get("managed_java", "install_root", "/var/lib/ambari-agent/java"),
+      self.config.get("managed_java", "probe_jar", "/var/lib/ambari-agent/tools/java-runtime-probe.jar"),
+      roots, homes)
+    return preparer.prepare(command, operation, timeout, cancel_event)
 
   def command_canceled_reason(self, task_id):
     with self.commands_in_progress_lock:

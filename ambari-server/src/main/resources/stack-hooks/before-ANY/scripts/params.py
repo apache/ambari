@@ -22,6 +22,7 @@ import collections
 import re
 import os
 import ast
+import shlex
 
 import json
 
@@ -59,7 +60,9 @@ dfs_type = default("/clusterLevelParams/dfs_type", "")
 artifact_dir = format("{tmp_dir}/AMBARI-artifacts/")
 jdk_name = default("/ambariLevelParams/jdk_name", None)
 java_home = config["ambariLevelParams"]["java_home"]
+java_home_shell = shlex.quote(java_home)
 java_version = expect("/ambariLevelParams/java_version", int)
+java_feature_version = java_version
 jdk_location = config["ambariLevelParams"]["jdk_location"]
 
 hadoop_custom_extensions_enabled = default(

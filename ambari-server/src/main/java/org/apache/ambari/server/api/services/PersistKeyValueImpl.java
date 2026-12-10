@@ -103,6 +103,7 @@ public class PersistKeyValueImpl {
   static {
     Map<String, RoleAuthorization> authorizations = new LinkedHashMap<>();
     authorizations.put("ADD_SERVICE", RoleAuthorization.SERVICE_ADD_DELETE_SERVICES);
+    authorizations.put("SERVICE_JAVA_CONFIG", RoleAuthorization.SERVICE_MODIFY_CONFIGS);
     authorizations.put("ADD_HOST", RoleAuthorization.HOST_ADD_DELETE_HOSTS);
     authorizations.put("REASSIGN_COMPONENT", RoleAuthorization.SERVICE_MOVE);
     authorizations.put("ENABLING_KERBEROS", RoleAuthorization.CLUSTER_TOGGLE_KERBEROS);
@@ -609,8 +610,16 @@ public class PersistKeyValueImpl {
       boolean redacted = false;
       for (Map.Entry<?, ?> entry : source.entrySet()) {
         String key = String.valueOf(entry.getKey());
+        if (entry.getValue() == null) {
+          continue;
+        }
+        if ("".equals(entry.getValue())) {
+          sanitized.put(key, "");
+          continue;
+        }
         String normalizedKey = key.toLowerCase(Locale.ROOT);
-        boolean sensitiveKey = SENSITIVE_KEY.matcher(key).matches();
+        boolean sensitiveKey = SENSITIVE_KEY.matcher(key).matches()
+            && !isPublicConfigurationValue(key, entry.getValue());
         if ("versiondefinitionsource".equals(normalizedKey)) {
           sanitized.put(key, sanitizeVersionDefinitionSource(entry.getValue(), depth + 1, nodes));
           continue;
@@ -715,7 +724,8 @@ public class PersistKeyValueImpl {
   private boolean isSensitiveProperty(Map<?, ?> value) {
     for (String nameKey : List.of("name", "property_name", "propertyName", "key")) {
       Object name = value.get(nameKey);
-      if (name != null && SENSITIVE_KEY.matcher(String.valueOf(name)).matches()) {
+      if (name != null && SENSITIVE_KEY.matcher(String.valueOf(name)).matches()
+          && !isPublicConfigurationValue(String.valueOf(name), value)) {
         return true;
       }
     }
@@ -730,6 +740,35 @@ public class PersistKeyValueImpl {
       }
     }
     return false;
+  }
+
+  private boolean isPublicConfigurationValue(String name, Object value) {
+    if (!Set.of("dfs.block.access.token.enable", "dfs.federation.router.secret.manager.class").contains(name)) {
+      return false;
+    }
+    if (value instanceof Map) {
+      Map<?, ?> property = (Map<?, ?>) value;
+      for (String key : List.of("propertyAttributes", "property_attributes", "property_value_attributes")) {
+        Object attributes = property.get(key);
+        if (attributes instanceof Map
+            && "password".equalsIgnoreCase(String.valueOf(((Map<?, ?>) attributes).get("type")))) {
+          return false;
+        }
+      }
+      for (Map.Entry<?, ?> entry : property.entrySet()) {
+        if (VALUE_FIELDS.contains(String.valueOf(entry.getKey()).toLowerCase(Locale.ROOT))
+            && entry.getValue() != null && !"".equals(entry.getValue())
+            && !isPublicConfigurationValue(name, entry.getValue())) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if ("dfs.block.access.token.enable".equals(name)) {
+      return value instanceof Boolean || "true".equals(value) || "false".equals(value);
+    }
+    return value instanceof String
+        && ((String) value).matches("(?:[A-Za-z_$][\\w$]*\\.)+[A-Za-z_$][\\w$]*");
   }
 
   private boolean isSafePathMetadata(Map<?, ?> property, Object value) {

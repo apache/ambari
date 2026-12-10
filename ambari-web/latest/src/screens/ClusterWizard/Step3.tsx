@@ -43,6 +43,9 @@ import { useHostChecks } from "../../hooks/useHostChecks";
 import { messages } from "../messages";
 import { ContextWrapper } from ".";
 import modalManager from "../../store/ModalManager";
+import UserContext from "../../store/UserContext";
+import JavaDefaultPreparation, { type JavaDefaultPreparationState } from "./JavaDefaultPreparation";
+import AddHostJavaPreparation from "../Hosts/AddHostWizard/AddHostJavaPreparation";
 import {
   addHostRegistrationTimeoutSecs,
   buildBootstrapPayload,
@@ -77,6 +80,8 @@ type Step3Props = {
 };
 
 export default function Step3({ wizardName = "clusterCreation" }: Step3Props) {
+  const javaUser = useContext(UserContext);
+  const [javaReadyScope, setJavaReadyScope] = useState<string | null>(null);
   const [selectedShowOption, setSelectedShowOption] = useState(ShowOptions.ALL);
   const [loading, setLoading] = useState(false);
   const [hosts, setHosts] = useState<Host[]>([]);
@@ -108,6 +113,8 @@ export default function Step3({ wizardName = "clusterCreation" }: Step3Props) {
     state,
     dispatch,
     flushStateToDb,
+    storeStepDataAndFlush,
+    draftId,
     stepWizardUtilities: {
       currentStep,
       handleNextImperitive,
@@ -120,6 +127,20 @@ export default function Step3({ wizardName = "clusterCreation" }: Step3Props) {
     {},
   );
   const confirmDataRef = useRef<Record<string, any>>(restoredConfirmData);
+  const javaQuery = {
+    ...(wizardName === "addHost" ? { clusterName: get(state, "addHostSteps.NAME.data.clusterName", "") } : {}),
+    stackName: get(state, `${wizardName}Steps.VERSION.data.selectedStack.stack_name`, ""),
+    stackVersion: get(state, `${wizardName}Steps.VERSION.data.selectedVersion.stack_version`, ""),
+    hosts: hosts.filter(host => host.bootStatus === BootStatus.REGISTERED).map(host => host.name).sort(),
+  };
+  const javaScope = JSON.stringify([draftId, wizardName, javaQuery]);
+  const javaReady = !["clusterCreation", "addHost"].includes(wizardName) || javaReadyScope === javaScope;
+  const saveJavaPreparation = async (value: JavaDefaultPreparationState) => {
+    const data = { ...confirmDataRef.current, javaDefaultPreparation: value };
+    if (typeof storeStepDataAndFlush !== "function") throw new Error("Durable wizard persistence is unavailable");
+    confirmDataRef.current = data;
+    await storeStepDataAndFlush("HOST_STATUS", data);
+  };
   const persistConfirmData = (data: Record<string, any>) => {
     confirmDataRef.current = { ...confirmDataRef.current, ...data };
     dispatch({
@@ -288,14 +309,17 @@ export default function Step3({ wizardName = "clusterCreation" }: Step3Props) {
     applyFilters();
   }, [hosts]);
 
-  useEffect(() => () => {
-    isMounted.current = false;
-    if (registrationTimer.current) {
-      clearTimeout(registrationTimer.current);
-    }
-    if (bootstrapTimer.current) {
-      clearTimeout(bootstrapTimer.current);
-    }
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+      if (registrationTimer.current) {
+        clearTimeout(registrationTimer.current);
+      }
+      if (bootstrapTimer.current) {
+        clearTimeout(bootstrapTimer.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -999,6 +1023,7 @@ export default function Step3({ wizardName = "clusterCreation" }: Step3Props) {
   };
 
   const moveToNextStep = async () => {
+    if (!javaReady) return;
     confirmDataRef.current = {
       ...confirmDataRef.current,
       bootstrapRequestId: bootstrapRequestId.current,
@@ -1155,9 +1180,24 @@ export default function Step3({ wizardName = "clusterCreation" }: Step3Props) {
           </Card>
         </div>
       </div>
+      {wizardName === "clusterCreation" && javaQuery.hosts.length > 0 && (
+        <JavaDefaultPreparation key={javaScope} query={javaQuery} scopeKey={javaScope}
+          initial={confirmDataRef.current.javaDefaultPreparation || { draft: null, job: null }}
+          canEdit={Boolean(javaUser?.hasGlobalAuthorization("AMBARI.ADD_DELETE_CLUSTERS"))}
+          onSave={saveJavaPreparation}
+          onReady={ready => setJavaReadyScope(ready ? javaScope : null)} />
+      )}
+      {wizardName === "addHost" && javaQuery.hosts.length > 0 && (
+        <AddHostJavaPreparation key={javaScope} clusterName={javaQuery.clusterName || ""}
+          hosts={javaQuery.hosts} scopeKey={javaScope}
+          initial={confirmDataRef.current.javaDefaultPreparation || { draft: null, job: null }}
+          canEdit={Boolean(javaUser?.hasClusterAuthorization(javaQuery.clusterName || "", "HOST.ADD_DELETE_HOSTS")
+            && javaUser?.hasClusterAuthorization(javaQuery.clusterName || "", "CLUSTER.MODIFY_CONFIGS"))}
+          onSave={saveJavaPreparation} onReady={ready => setJavaReadyScope(ready ? javaScope : null)} />
+      )}
       <WizardFooter
         step={currentStep}
-        isNextEnabled={nextEnabled}
+        isNextEnabled={nextEnabled && javaReady}
         onNext={() => {
           if (getHostWithIssues(hostCheckResult).length) {
             const modalProps = {
