@@ -60,6 +60,7 @@ import org.apache.ambari.server.ServiceComponentHostNotFoundException;
 import org.apache.ambari.server.ServiceComponentNotFoundException;
 import org.apache.ambari.server.ServiceNotFoundException;
 import org.apache.ambari.server.agent.ExecutionCommand.KeyNames;
+import org.apache.ambari.server.agent.ManagedJavaRuntimePolicyUpdate;
 import org.apache.ambari.server.agent.stomp.HostLevelParamsHolder;
 import org.apache.ambari.server.api.services.AmbariMetaInfo;
 import org.apache.ambari.server.controller.AmbariManagementController;
@@ -1561,6 +1562,9 @@ public class ClusterImpl implements Cluster {
           continue;
         }
         Config currentDesired = getDesiredConfigByType(config.getType());
+        if ("cluster-env".equals(config.getType())) {
+          ManagedJavaRuntimePolicyUpdate.validateBase(currentDesired, config.getProperties());
+        }
 
         // do not set if it is already the current
         if (null != currentDesired

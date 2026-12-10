@@ -327,6 +327,14 @@ public class ActionManager {
   }
 
   public void resubmitTasks(List<Long> taskIds) {
+    for (Long taskId : taskIds) {
+      HostRoleCommand task = db.getTask(taskId);
+      if (task != null && task.getRole() != null
+          && org.apache.ambari.server.agent.ManagedJavaRuntimeService.DEFAULT_PREPARATION_ROLE.equals(task.getRole().name())) {
+        throw new org.apache.ambari.server.agent.ManagedJavaRuntimeCatalog.InvalidRuntime("POLICY_INVALID",
+            "Retry default Java preparation with a new operation and task identity");
+      }
+    }
     db.resubmitTasks(taskIds);
   }
 

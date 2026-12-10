@@ -136,6 +136,8 @@ class ActionScheduler implements Runnable {
    */
   @Inject
   private HostRoleCommandFactory hostRoleCommandFactory;
+  @Inject
+  private com.google.inject.Provider<org.apache.ambari.server.agent.ManagedJavaRuntimeCompletionStore> javaCompletionStore;
 
   /**
    * Used for retrieving {@link HostRoleCommandEntity} instances which need to
@@ -484,7 +486,8 @@ class ActionScheduler implements Runnable {
         //Schedule what we have so far
 
 
-        for (ExecutionCommand cmd : commandsToSchedule) {
+        Map<ExecutionCommand, String> commandsToAbort = new HashMap<>();
+        for (ExecutionCommand cmd : filterManagedJavaAgents(commandsToSchedule, commandsToAbort)) {
           processHostRole(request, stage, cmd, commandsToStart, commandsToUpdate);
         }
 
@@ -493,7 +496,6 @@ class ActionScheduler implements Runnable {
 
         //Multimap is analog of Map<Object, List<Object>> but allows to avoid nested loop
         ListMultimap<String, ServiceComponentHostEvent> eventMap = formEventMap(stage, commandsToStart);
-        Map<ExecutionCommand, String> commandsToAbort = new HashMap<>();
         if (!eventMap.isEmpty()) {
           LOG.debug("==> processing {} serviceComponentHostEvents...", eventMap.size());
           Cluster cluster = clusters.getCluster(stage.getClusterName());
@@ -525,15 +527,7 @@ class ActionScheduler implements Runnable {
 
         if (commandsToAbort.size() > 0) { // Code branch may be a bit slow, but is extremely rarely used
           LOG.debug("==> Aborting {} tasks...", commandsToAbort.size());
-          // Build a list of HostRoleCommands
-          List<Long> taskIds = new ArrayList<>();
-          for (ExecutionCommand command : commandsToAbort.keySet()) {
-            taskIds.add(command.getTaskId());
-          }
-          Collection<HostRoleCommand> hostRoleCommands = db.getTasks(taskIds);
-
-          cancelHostRoleCommands(hostRoleCommands, FAILED_TASK_ABORT_REASONING);
-          db.bulkAbortHostRole(stage, commandsToAbort);
+          abortRejectedCommands(stage, commandsToAbort);
         }
 
         LOG.debug("==> Adding {} tasks to queue...", commandsToUpdate.size());
@@ -947,6 +941,9 @@ class ActionScheduler implements Runnable {
     Collection<HostRoleCommandEntity> abortedOperations = db.abortOperation(stage.getRequestId());
 
     for (HostRoleCommandEntity command: abortedOperations) {
+      if (javaCompletionStore != null && org.apache.ambari.server.agent.ManagedJavaRuntimeService.DEFAULT_PREPARATION_ROLE.equals(command.getRole().name())) {
+        javaCompletionStore.get().confirmNeverDispatched(hostRoleCommandFactory.createExisting(command));
+      }
       if (command.getRoleCommand().equals(RoleCommand.ACTIONEXECUTE)) {
         String clusterName = stage.getClusterName();
         processActionDeath(clusterName, command.getHostName(), command.getRole().name());
@@ -1114,6 +1111,38 @@ class ActionScheduler implements Runnable {
       }
     }
     return serviceEventMap;
+  }
+
+  private void abortRejectedCommands(Stage stage, Map<ExecutionCommand, String> rejected) throws AmbariException {
+    List<Long> taskIds = new ArrayList<>();
+    for (ExecutionCommand command : rejected.keySet()) {
+      taskIds.add(command.getTaskId());
+    }
+    cancelHostRoleCommands(db.getTasks(taskIds), FAILED_TASK_ABORT_REASONING);
+    db.bulkAbortHostRole(stage, rejected);
+    // Only the persisted state can prove that no Agent execution was attempted.
+    if (javaCompletionStore != null) {
+      for (HostRoleCommand task : db.getTasks(taskIds)) {
+        javaCompletionStore.get().confirmNeverDispatched(task);
+      }
+    }
+  }
+
+  private List<ExecutionCommand> filterManagedJavaAgents(List<ExecutionCommand> commands,
+      Map<ExecutionCommand, String> rejected) throws AmbariException {
+    List<ExecutionCommand> supported = new ArrayList<>();
+    for (ExecutionCommand command : commands) {
+      try {
+        if (command.getCommandParams() != null && command.getCommandParams().containsKey(
+            org.apache.ambari.server.agent.ManagedJavaRuntimeCatalog.COMMAND_PARAMETER)) {
+          org.apache.ambari.server.agent.ManagedJavaRuntimeService.requireAgentProtocol(clusters.getHost(command.getHostname()));
+        }
+        supported.add(command);
+      } catch (org.apache.ambari.server.agent.ManagedJavaRuntimeCatalog.InvalidRuntime error) {
+        rejected.put(command, error.getCode());
+      }
+    }
+    return supported;
   }
 
   private void processHostRole(RequestEntity r, Stage s, ExecutionCommand cmd, List<ExecutionCommand> commandsToStart,

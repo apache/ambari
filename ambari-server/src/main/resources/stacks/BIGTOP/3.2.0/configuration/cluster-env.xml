@@ -259,6 +259,36 @@ gpgcheck=0</value>
     <on-ambari-upgrade add="true"/>
   </property>
   <property>
+    <name>java_runtime_policy</name>
+    <display-name>Managed service Java runtime policy</display-name>
+    <value></value>
+    <description>Versioned JSON policy for the cluster default and service Java selections. Empty retains legacy behavior. Explicit selections require an administrator-configured java.runtime.catalog.path and compatible artifacts for each target host.</description>
+    <value-attributes>
+      <empty-value-valid>true</empty-value-valid>
+    </value-attributes>
+    <on-ambari-upgrade add="true"/>
+  </property>
+  <property>
+    <name>java_runtime_preparations</name>
+    <display-name>Default Java preparation request references</display-name>
+    <value></value>
+    <description>JSON array of request_id and operation_id references to durable default Java preparation tasks. The server verifies their observations and target coverage before publishing managed service operations. Empty retains legacy behavior only when no managed Java policy is enabled.</description>
+    <value-attributes>
+      <empty-value-valid>true</empty-value-valid>
+    </value-attributes>
+    <on-ambari-upgrade add="true"/>
+  </property>
+  <property>
+    <name>java_runtime_policy_base_tag</name>
+    <display-name>Java policy base configuration tag</display-name>
+    <value></value>
+    <description>Current desired cluster-env tag on which a Java policy edit is based. Required when changing the policy; an empty value is valid only if no cluster-env exists. Stale changes are rejected before activation.</description>
+    <value-attributes>
+      <empty-value-valid>true</empty-value-valid>
+    </value-attributes>
+    <on-ambari-upgrade add="true"/>
+  </property>
+  <property>
     <name>alerts_repeat_tolerance</name>
     <value>1</value>
     <description>The number of consecutive alerts required to transition an alert from the SOFT to the HARD state.</description>

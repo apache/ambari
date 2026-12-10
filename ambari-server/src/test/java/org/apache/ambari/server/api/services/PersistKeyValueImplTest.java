@@ -118,6 +118,43 @@ public class PersistKeyValueImplTest extends Assert {
   }
 
   @Test
+  public void testServiceJavaConfigurationRetainsOperationUntilExplicitRelease() throws Exception {
+    Cluster cluster = createCluster("service-java-workflow");
+    authenticateClusterAdministrator("alice", cluster.getResourceId());
+    String clusterId = String.valueOf(cluster.getClusterId());
+    Map<String, Object> values = Map.of("serviceJavaRuntimeOwner", "HDFS",
+        "serviceJavaRuntimeEdits", Map.of("HDFS", Map.of("operation_id", "original-operation")));
+    ScopedWorkflowState active = impl.putScopedState("clusters", clusterId,
+        update(0, "SERVICE_JAVA_CONFIG", "CONFIGURE", values));
+    assertEquals("SERVICE_JAVA_CONFIG", active.getWorkflow());
+    assertEquals(values, impl.getScopedState("clusters", clusterId, false).getValues());
+    ScopedWorkflowState released = impl.putScopedState("clusters", clusterId,
+        update(active.getRevision(), "IDLE", null, Map.of()));
+    assertEquals("IDLE", released.getWorkflow());
+    assertTrue(released.getValues().isEmpty());
+  }
+
+  @Test
+  public void testPublicConfigurationAndEmptyCredentialPersistence() throws Exception {
+    Cluster cluster = createCluster("public-configuration");
+    authenticateClusterAdministrator("alice", cluster.getResourceId());
+    Map<String, Object> properties = Map.of(
+        "dfs.block.access.token.enable", Map.of("propertyName", "dfs.block.access.token.enable", "value", true),
+        "dfs.federation.router.secret.manager.class", Map.of("propertyName", "dfs.federation.router.secret.manager.class",
+            "value", "org.apache.hadoop.hdfs.server.federation.router.security.token.ZKDelegationTokenSecretManager"),
+        "ssl.server.keystore.password", Map.of("propertyName", "ssl.server.keystore.password", "value", ""));
+    String id = String.valueOf(cluster.getClusterId());
+    impl.putScopedState("clusters", id, update(0, "SERVICE_JAVA_CONFIG", "CONFIGURE", properties));
+    assertEquals(properties, impl.getScopedState("clusters", id, false).getValues());
+    ScopedWorkflowState previous = impl.getScopedState("clusters", id, false);
+    ScopedWorkflowState rejectedValue = impl.putScopedState("clusters", id,
+        update(previous.getRevision(), "SERVICE_JAVA_CONFIG", "CONFIGURE",
+            Map.of("propertyName", "dfs.block.access.token.enable", "value", "private-test-value")));
+    assertFalse(rejectedValue.getValues().containsKey("value"));
+    assertEquals(Boolean.TRUE, rejectedValue.getValues().get("requires_reentry"));
+  }
+
+  @Test
   public void testMultiThreaded() throws Exception {
     Thread[] threads = new Thread[NUMB_THREADS];
 
