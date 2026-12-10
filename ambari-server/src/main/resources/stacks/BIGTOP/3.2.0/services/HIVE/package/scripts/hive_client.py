@@ -46,7 +46,7 @@ class HiveClient(Script):
 
     env.set_params(params)
     hive(name="client")
-    setup_ranger_hive()
+    setup_ranger_hive(register_repository=False)
 
   def pre_upgrade_restart(self, env, upgrade_type=None):
     Logger.info("Executing Hive client Stack Upgrade pre-restart")

@@ -62,7 +62,8 @@ class TestHiveConfigurationContract(unittest.TestCase):
       for ranger_failure in (False, True):
         events = []
 
-        def configure_ranger():
+        def configure_ranger(register_repository=True):
+          self.assertFalse(register_repository)
           events.append("ranger")
           if ranger_failure:
             raise Fail("Ranger configuration unavailable")

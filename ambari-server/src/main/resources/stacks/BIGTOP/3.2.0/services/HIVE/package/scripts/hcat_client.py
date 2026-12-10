@@ -40,7 +40,7 @@ class HCatClient(Script):
 
     env.set_params(params)
     hcat()
-    setup_ranger_hive()
+    setup_ranger_hive(register_repository=False)
 
   def status(self, env):
     raise ClientComponentHasNoStatus()

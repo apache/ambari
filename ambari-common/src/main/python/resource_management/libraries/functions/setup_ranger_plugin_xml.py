@@ -144,7 +144,9 @@ def setup_ranger_plugin(
   component_user_keytab=None,
   cred_lib_path_override=None,
   plugin_home=None,
+  register_repository=True,
 ):
+  """Configure local plugin files, optionally registering the Ranger service."""
   repo_name = _require_safe_segment(repo_name, "Ranger repository name")
   ranger_repo_dir = os.path.join("/etc", "ranger", repo_name)
   credential_file = _require_path_within(
@@ -211,11 +213,9 @@ def setup_ranger_plugin(
   component_conf_dir = conf_dict
 
   if plugin_enabled:
-    service_name_exist = get_policycache_service_name(
+    if register_repository and not get_policycache_service_name(
       service_name, repo_name, cache_service_list
-    )
-
-    if not service_name_exist:
+    ):
       if api_version is not None and api_version == "v2":
         ranger_adm_obj = RangeradminV2(
           url=policymgr_mgr_url, skip_if_rangeradmin_down=skip_if_rangeradmin_down
