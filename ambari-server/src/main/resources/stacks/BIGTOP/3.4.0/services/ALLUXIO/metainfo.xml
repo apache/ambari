@@ -34,7 +34,7 @@
           <osFamily>ubuntu22</osFamily>
           <packages>
             <package>
-              <name>alluxio</name>
+              <name>alluxio-${stack_version}</name>
             </package>
           </packages>
         </osSpecific>

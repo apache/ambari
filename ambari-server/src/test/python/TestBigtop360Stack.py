@@ -138,6 +138,70 @@ class TestBigtop360Stack(unittest.TestCase):
         }
         self.assertIn(expected, packages)
 
+  def test_versioned_ubuntu_package_contract_resolves_through_inheritance(self):
+    expected_packages = {
+      "ALLUXIO": {"alluxio-${stack_version}"},
+      "FLINK": {"flink-${stack_version}"},
+      "HBASE": {
+        "hbase-${stack_version}", "hadoop-${stack_version}-client",
+        "phoenix-${stack_version}", "ranger-${stack_version}-hbase-plugin",
+      },
+      "HDFS": {
+        "hadoop-${stack_version}", "hadoop-${stack_version}-client",
+        "libhdfs0-${stack_version}", "ranger-${stack_version}-hdfs-plugin",
+      },
+      "HIVE": {
+        "hive-${stack_version}", "hive-${stack_version}-hcatalog",
+        "hive-${stack_version}-webhcat", "mariadb-server",
+        "ranger-${stack_version}-hive-plugin",
+      },
+      "KAFKA": {"kafka-${stack_version}", "ranger-${stack_version}-kafka-plugin"},
+      "LIVY": {
+        "spark-${stack_version}-core", "spark-${stack_version}-python",
+        "livy-${stack_version}",
+      },
+      "MAPREDUCE2": {"hadoop-${stack_version}-mapreduce"},
+      "RANGER": {
+        "ranger-${stack_version}-admin", "ranger-${stack_version}-usersync",
+        "ranger-${stack_version}-tagsync",
+      },
+      "RANGER_KMS": {"ranger-${stack_version}-kms"},
+      "SOLR": {"solr-${stack_version}", "curl"},
+      "SPARK": {
+        "spark-${stack_version}-core", "spark-${stack_version}-python",
+        "spark-${stack_version}-history-server", "spark-${stack_version}-thriftserver",
+        "spark-${stack_version}-datanucleus",
+      },
+      "TEZ": {"tez-${stack_version}"},
+      "YARN": {
+        "hadoop-${stack_version}-yarn", "hadoop-${stack_version}-mapreduce",
+        "hadoop-${stack_version}-hdfs", "ranger-${stack_version}-yarn-plugin",
+        "hbase-${stack_version}",
+      },
+      "ZEPPELIN": {"zeppelin-${stack_version}"},
+      "ZOOKEEPER": {"zookeeper-${stack_version}"},
+    }
+    self.assertEqual(set(self.EXPECTED_VERSIONS), set(expected_packages))
+    for name, expected in expected_packages.items():
+      with self.subTest(service=name):
+        platforms = [
+          platform
+          for platform in self.effective_service_field(name, "osSpecifics").findall("osSpecific")
+          if "ubuntu22" in platform.findtext("osFamily", "").split(",")
+        ]
+        self.assertEqual(1, len(platforms))
+        packages = [package.findtext("name") for package in platforms[0].findall("packages/package")]
+        self.assertEqual(expected, set(packages))
+        self.assertEqual(len(packages), len(set(packages)))
+
+  def test_ubuntu_yarn_keeps_ats_client_and_optional_ranger_dependency(self):
+    platforms = self.effective_service_field("YARN", "osSpecifics")
+    ubuntu = platforms.find("osSpecific[osFamily='ubuntu22']")
+    hbase = ubuntu.find("packages/package[name='hbase-${stack_version}']")
+    self.assertIsNone(hbase.find("condition"))
+    ranger = ubuntu.find("packages/package[name='ranger-${stack_version}-yarn-plugin']")
+    self.assertEqual("should_install_ranger_yarn_plugin", ranger.findtext("condition"))
+
   def test_child_yarn_services_do_not_claim_each_others_configuration_files(self):
     directory = STACK / "services/YARN"
     services = ET.parse(directory / "metainfo.xml").findall("services/service")
@@ -156,14 +220,23 @@ class TestBigtop360Stack(unittest.TestCase):
   def test_repository_targets_redhat9_and_this_stack_release(self):
     repositories = ET.parse(STACK / "repos/repoinfo.xml").getroot()
     platforms = repositories.findall("os")
-    self.assertEqual(["redhat9"], [platform.get("family") for platform in platforms])
-    repository = platforms[0].find("repo")
+    self.assertEqual({"redhat9", "ubuntu22"}, {platform.get("family") for platform in platforms})
+    self.assertEqual(2, len(platforms))
+    repository = repositories.find("os[@family='redhat9']/repo")
     self.assertEqual("BIGTOP-3.6.0", repository.findtext("repoid"))
     self.assertEqual("bigtop", repository.findtext("reponame"))
     self.assertEqual(
       "http://repos.bigtop.apache.org/releases/3.6.0/rocky/9/$basearch",
       repository.findtext("baseurl"),
     )
+
+  def test_ubuntu_repository_uses_jammy_and_requires_a_managed_mirror(self):
+    repositories = ET.parse(STACK / "repos/repoinfo.xml").getroot()
+    repository = repositories.find("os[@family='ubuntu22']/repo")
+    self.assertIsNotNone(repository)
+    self.assertEqual("BIGTOP-3.6.0", repository.findtext("repoid"))
+    self.assertEqual("jammy", repository.findtext("reponame"))
+    self.assertEqual("https://repo.invalid/bigtop/", repository.findtext("baseurl"))
 
   def test_tez_module_options_preserve_defaults_and_java8_compatibility(self):
     inherited = ET.parse(STACKS / "3.2.0/services/TEZ/configuration/tez-site.xml")
@@ -189,6 +262,15 @@ class TestBigtop360Stack(unittest.TestCase):
       self.assertEqual(["solr-server"], solr[scope])
     for component in selectors["YARN"].values():
       self.assertIn("hbase-client", component["INSTALL"])
+
+  def test_inherited_stack_tools_share_the_native_selector_package(self):
+    with (STACKS / "3.2.0/properties/stack_tools.json").open() as source:
+      tools = json.load(source)["BIGTOP"]
+    for key, command in (("stack_selector", "distro-select"), ("conf_selector", "conf-select")):
+      with self.subTest(tool=key):
+        self.assertEqual(
+          [command, "/usr/lib/bigtop-select/" + command, "bigtop-select"], tools[key]
+        )
 
   def test_all_managed_selector_scopes_match_native_bigtop_360(self):
     with (CONTRACTS / "native-selector-packages.json").open() as source:

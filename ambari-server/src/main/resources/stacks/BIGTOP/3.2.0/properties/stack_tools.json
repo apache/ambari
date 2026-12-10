@@ -8,7 +8,7 @@
     "conf_selector": [
       "conf-select",
       "/usr/lib/bigtop-select/conf-select",
-      "conf-select"
+      "bigtop-select"
     ]
   }
 }
