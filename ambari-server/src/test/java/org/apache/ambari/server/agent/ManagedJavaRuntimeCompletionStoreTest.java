@@ -233,4 +233,17 @@ public class ManagedJavaRuntimeCompletionStoreTest {
     when(db.getTask(399L)).thenReturn(legacy);
     manager.resubmitTasks(List.of(399L)); verify(db).resubmitTasks(List.of(399L));
   }
+  @Test public void injectorResolvesOneCompletionListenerWithoutControllerModule() {
+    var injector = com.google.inject.Guice.createInjector(new com.google.inject.AbstractModule() {
+      @Override protected void configure() {
+        bind(AmbariEventPublisher.class).toInstance(publisher);
+        bind(ActionManager.class).toInstance(actions);
+        bind(KeyValueDAO.class).toProvider(() -> values);
+      }
+    });
+    var listener = injector.getInstance(ManagedJavaRuntimeCompletionStore.class);
+    org.junit.Assert.assertSame(listener, injector.getInstance(ManagedJavaRuntimeCompletionStore.class));
+    verify(publisher).register(listener);
+  }
+
 }

@@ -55,6 +55,7 @@ import org.apache.ambari.server.actionmanager.HostRoleCommandFactoryImpl;
 import org.apache.ambari.server.actionmanager.RequestFactory;
 import org.apache.ambari.server.actionmanager.StageFactory;
 import org.apache.ambari.server.actionmanager.StageFactoryImpl;
+import org.apache.ambari.server.agent.ManagedJavaRuntimeCompletionStore;
 import org.apache.ambari.server.checks.DatabaseConsistencyCheckHelper;
 import org.apache.ambari.server.checks.UpgradeCheckRegistry;
 import org.apache.ambari.server.checks.UpgradeCheckRegistryProvider;
@@ -331,6 +332,9 @@ public class ControllerModule extends AbstractModule {
   @Override
   protected void configure() {
     installFactories();
+
+    // Register completion events eagerly without adding a second scope annotation.
+    bind(ManagedJavaRuntimeCompletionStore.class).asEagerSingleton();
 
     final SessionHandler sessionHandler = new SessionHandler();
     bind(SessionHandler.class).toInstance(sessionHandler);

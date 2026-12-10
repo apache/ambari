@@ -16,7 +16,6 @@ package org.apache.ambari.server.agent;
 
 import java.util.Set;
 
-import org.apache.ambari.server.EagerSingleton;
 import org.apache.ambari.server.actionmanager.ActionManager;
 import org.apache.ambari.server.actionmanager.HostRoleCommand;
 import org.apache.ambari.server.events.ActionFinalReportReceivedEvent;
@@ -33,7 +32,6 @@ import com.google.inject.Provider;
 import com.google.inject.Singleton;
 
 /** Retains real Agent completion even when ordinary reports for ABORTED tasks are skipped. */
-@EagerSingleton
 @Singleton
 public class ManagedJavaRuntimeCompletionStore {
   private static final Logger LOG = LoggerFactory.getLogger(ManagedJavaRuntimeCompletionStore.class);
