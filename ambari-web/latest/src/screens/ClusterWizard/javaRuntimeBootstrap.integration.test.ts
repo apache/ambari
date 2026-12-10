@@ -17,13 +17,13 @@ import { withJavaRuntimePolicy } from "./javaRuntimePayload";
 import type { JavaRuntimeDraft } from "./javaRuntimeSelection";
 const api = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("../../api/config/axiosConfig", () => ({ supressErrorAmbariApi: api }));
-const clusterName = "jdk_validation_20261208";
+const clusterName = "managed-java-test";
 const operation = "975107e3-a549-4a5c-813d-a8386f598423";
 const draft: JavaRuntimeDraft = { schema_version: 1, baseConfigTag: "", catalogRevision: "catalog-1",
   policy: { schema_version: 1, cluster_default: { runtime_id: "java17" },
     services: { HDFS: { mode: "runtime", runtime_id: "java11" } } } };
 const job = { plan: { operationId: operation, clusterName: null, runtimeId: "java17", policyTag: "original-policy",
-  catalogRevision: "catalog-1", hosts: ["n3"] }, receipt: { schema_version: 1 as const, request_id: 19, operation_id: operation } };
+  catalogRevision: "catalog-1", hosts: ["host1.example.test"] }, receipt: { schema_version: 1 as const, request_id: 19, operation_id: operation } };
 beforeEach(() => vi.resetAllMocks());
 it("builds the first policy from the actual no-desired-configs response and recovers a committed PUT", async () => {
   api.get.mockResolvedValueOnce({ data: { Clusters: { cluster_name: clusterName } } });
