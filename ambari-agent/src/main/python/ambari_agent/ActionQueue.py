@@ -33,6 +33,7 @@ from ambari_agent.BackgroundCommandExecutionHandle import (
   BackgroundCommandExecutionHandle,
 )
 from ambari_agent.models.commands import AgentCommand, CommandStatus
+from ambari_agent.ManagedJavaRuntime import ManagedJavaRuntimePreparer, managed_java_report
 from ambari_commons.str_utils import split_on_chunks
 
 
@@ -131,7 +132,8 @@ class ActionQueue(threading.Thread):
 
       for command in commands:
         if "serviceName" not in command:
-          command["serviceName"] = "null"
+          command["serviceName"] = (None if command.get("role") == ManagedJavaRuntimePreparer.DEFAULT_PREPARATION_ROLE
+            and command.get("roleCommand") == "ACTIONEXECUTE" else "null")
         if "clusterId" not in command:
           command["clusterId"] = "null"
 
@@ -818,7 +820,10 @@ class ActionQueue(threading.Thread):
     if "commandParams" in command and "custom_command" in command["commandParams"]:
       role_result["customCommand"] = command["commandParams"]["custom_command"]
 
-    if "structuredOut" in command_result:
+    if "managed_java_runtime" in command.get("commandParams", {}):
+      role_result["structuredOut"] = json.dumps(managed_java_report(
+        command, command_result.get("structuredOut", {}), command_canceled))
+    elif "structuredOut" in command_result:
       role_result["structuredOut"] = str(json.dumps(command_result["structuredOut"]))
     else:
       role_result["structuredOut"] = ""
