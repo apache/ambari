@@ -19,6 +19,7 @@ limitations under the License.
 """
 
 from hcat import hcat
+from setup_ranger_hive import setup_ranger_hive
 from resource_management.core.logger import Logger
 from resource_management.core.exceptions import ClientComponentHasNoStatus
 from resource_management.libraries.functions import stack_select
@@ -39,6 +40,7 @@ class HCatClient(Script):
 
     env.set_params(params)
     hcat()
+    setup_ranger_hive()
 
   def status(self, env):
     raise ClientComponentHasNoStatus()

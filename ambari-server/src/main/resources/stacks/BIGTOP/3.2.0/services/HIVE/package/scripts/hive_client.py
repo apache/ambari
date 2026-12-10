@@ -20,6 +20,7 @@ limitations under the License.
 
 # Local Imports
 from hive import hive
+from setup_ranger_hive import setup_ranger_hive
 
 # Ambari Commons & Resource Management Imports
 from resource_management.core.exceptions import ClientComponentHasNoStatus
@@ -45,6 +46,7 @@ class HiveClient(Script):
 
     env.set_params(params)
     hive(name="client")
+    setup_ranger_hive()
 
   def pre_upgrade_restart(self, env, upgrade_type=None):
     Logger.info("Executing Hive client Stack Upgrade pre-restart")
