@@ -24,6 +24,7 @@ import os
 from pathlib import Path
 import pwd
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -2468,7 +2469,7 @@ class TestAtsHBasePackage(_YarnResourceTestCase):
         f"{source_dir}/*.jar", "/staging/hadoop/common"
       )
     execute.assert_called_once_with(
-      ("cp", "--", versioned, "/staging/hadoop/common"),
+      ("cp", "--remove-destination", "--", versioned, "/staging/hadoop/common"),
       user="root",
       timeout=60,
       timeout_kill_strategy=HBASE_SERVICE.TerminateStrategy.KILL_PROCESS_GROUP,
@@ -2482,6 +2483,44 @@ class TestAtsHBasePackage(_YarnResourceTestCase):
           f"{source_dir}/*.jar", "/staging/hadoop/common"
         )
     execute.assert_not_called()
+
+  def test_matching_jar_copy_replaces_destination_links_without_following_them(self):
+    with tempfile.TemporaryDirectory() as temp_dir:
+      root = Path(temp_dir)
+      source_dir = root / "package"
+      destination = root / "staging"
+      source_dir.mkdir()
+      destination.mkdir()
+      source = source_dir / "hadoop-common-3.4.3.jar"
+      source.write_bytes(b"packaged jar")
+      source.chmod(0o444)
+      external = root / "external.jar"
+      external.write_bytes(b"external target")
+      target = destination / source.name
+
+      def metadata(path):
+        observed = os.lstat(path)
+        return SimpleNamespace(
+          st_mode=observed.st_mode,
+          st_uid=0,
+          st_dev=observed.st_dev,
+          st_ino=observed.st_ino,
+        )
+
+      def execute(command, **options):
+        subprocess.run(command, check=True, timeout=options["timeout"])
+
+      for link_target in (external, root / "missing.jar"):
+        with self.subTest(link_target=link_target):
+          target.symlink_to(link_target)
+          with patch.object(HBASE_SERVICE.sudo, "lstat", side_effect=metadata), \
+            patch.object(HBASE_SERVICE, "Execute", side_effect=execute):
+            HBASE_SERVICE._copy_matching_files(str(source), str(destination))
+          self.assertFalse(target.is_symlink())
+          self.assertEqual(b"packaged jar", target.read_bytes())
+          self.assertEqual(b"external target", external.read_bytes())
+          self.assertFalse((root / "missing.jar").exists())
+          target.unlink()
 
   def test_staged_runtime_symlink_is_unlinked_without_directory_delete(self):
     with patch.object(HBASE_SERVICE.sudo, "path_lexists", return_value=True), \
