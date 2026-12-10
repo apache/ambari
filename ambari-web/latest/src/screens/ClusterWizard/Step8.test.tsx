@@ -21,6 +21,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppContext } from "../../store/context";
 import { ContextWrapper } from ".";
+import JSZip from "jszip";
 
 const mocks = vi.hoisted(() => ({
   addRequestToCreateComponent: vi.fn(),
@@ -1458,6 +1459,37 @@ describe("cluster deployment Review", () => {
       expect.any(Blob),
       "cluster1-blueprint.zip",
     ));
+  });
+
+  it("downloads an actual Blueprint ZIP containing JDK choices without source preparation references", async () => {
+    const steps = structuredClone(clusterCreationSteps);
+    const policy = { schema_version: 1, cluster_default: { runtime_id: "java17" },
+      services: { HDFS: { mode: "runtime", runtime_id: "java11" } } };
+    Object.assign(steps.CONFIGURATION.data, { javaRuntimeDraft: {
+      schema_version: 1, baseConfigTag: "source-tag", catalogRevision: "catalog-1", policy,
+    } });
+    Object.assign(steps.CONFIGURATION.data.configProperties.HDFS, { "cluster-env": { properties: {
+      refs: { propertyName: "java_runtime_preparations", type: "cluster-env", value: "source-task-identities" },
+      base: { propertyName: "java_runtime_policy_base_tag", type: "cluster-env", value: "source-tag" },
+    } } });
+    renderStep({ steps });
+    fireEvent.click(await screen.findByRole("button", { name: "Generate Blueprint" }));
+    await waitFor(() => expect(mocks.saveAs).toHaveBeenCalledOnce());
+    const blob = mocks.saveAs.mock.calls[0][0] as Blob;
+    const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(blob);
+    });
+    const zip = await JSZip.loadAsync(bytes);
+    const exported = JSON.parse(await zip.file("blueprint.json")!.async("string"));
+    const environment = exported.configurations.find((entry: any) => entry["cluster-env"])["cluster-env"];
+    expect(JSON.parse(environment.properties.java_runtime_policy)).toEqual(policy);
+    expect(environment.properties).not.toHaveProperty("java_runtime_preparations");
+    expect(environment.properties).not.toHaveProperty("java_runtime_policy_base_tag");
+    const template = JSON.parse(await zip.file("clustertemplate.json")!.async("string"));
+    expect(template.configurations).toEqual([]);
   });
 
   it("prefetches identities and updates the existing descriptor for managed Kerberos", async () => {

@@ -23,6 +23,7 @@ import { translate } from "./Utility";
 import { createSecureUuid } from "./uuid";
 
 const SENSITIVE_KEY = /(password|secret|private.?key|ssh.?key|credential|token|cookie|keytab)/i;
+const DERIVED_UI_FIELDS = new Set(["__themeAttributeState", "__themePlacementStates"]);
 const VALUE_FIELDS = new Set([
   "value", "property_value", "propertyvalue", "savedvalue", "recommendedvalue",
   "initialvalue", "defaultvalue", "currentvalue", "previousvalue", "priorvalue",
@@ -38,9 +39,21 @@ const REENTRY_VALUE_FIELDS = new Set([
   "uservalue", "changedvalue", "newvalue", "new_value", "confirmpassword",
   "confirm_password", "baseurl", "base_url", "version_url",
 ]);
+const publicConfigurationValue = (name: string, item: any): boolean => {
+  if (!["dfs.block.access.token.enable", "dfs.federation.router.secret.manager.class"].includes(name)) return false;
+  if (item && typeof item === "object" && !Array.isArray(item)) {
+    const attributes = item.propertyAttributes ?? item.property_attributes ?? item.property_value_attributes;
+    if (String(attributes?.type || "").toLowerCase() === "password") return false;
+    return Object.entries(item).filter(([key]) => VALUE_FIELDS.has(key.toLowerCase()))
+      .every(([, value]) => value == null || value === "" || publicConfigurationValue(name, value));
+  }
+  return name === "dfs.block.access.token.enable"
+    ? typeof item === "boolean" || item === "true" || item === "false"
+    : typeof item === "string" && /^(?:[A-Za-z_$][\w$]*\.)+[A-Za-z_$][\w$]*$/.test(item);
+};
 const isSensitiveProperty = (value: Record<string, any>) => {
   const name = value.name ?? value.property_name ?? value.propertyName ?? value.key;
-  if (name != null && SENSITIVE_KEY.test(String(name))) return true;
+  if (name != null && SENSITIVE_KEY.test(String(name)) && !publicConfigurationValue(String(name), value)) return true;
   const attributes = value.propertyAttributes
     ?? value.property_attributes
     ?? value.property_value_attributes;
@@ -90,8 +103,12 @@ const sanitizeValue = (
   const sanitized: Record<string, any> = {};
   let redacted = false;
   Object.entries(value).forEach(([key, item]) => {
+    if (DERIVED_UI_FIELDS.has(key)) return;
+    // No credential has been removed when an optional member was never supplied.
+    if (item === undefined) return;
+    if (item === null || item === "") { sanitized[key] = item; return; }
     const normalizedKey = key.toLowerCase();
-    const sensitiveKey = SENSITIVE_KEY.test(key);
+    const sensitiveKey = SENSITIVE_KEY.test(key) && !publicConfigurationValue(key, item);
     if ((mapSensitive && VALUE_FIELDS.has(normalizedKey) && !safePathMetadata(value, item, key))
       || (sensitiveKey && (item == null || typeof item !== "object")
         && !safePathMetadata(value, item, key))
@@ -115,7 +132,7 @@ export const sanitizeWorkflowValues = (values: Record<string, any>) =>
 export const containsReentryMarker = (value: any): boolean => {
   if (!value || typeof value !== "object") return false;
   if (!Array.isArray(value) && value.requires_reentry === true) return true;
-  return Object.values(value).some(containsReentryMarker);
+  return Object.entries(value).some(([key, item]) => !DERIVED_UI_FIELDS.has(key) && containsReentryMarker(item));
 };
 
 const hasReenteredValue = (value: Record<string, any>) => Object.entries(value).some(

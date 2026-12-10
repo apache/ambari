@@ -56,6 +56,7 @@ import { saveAs } from "file-saver";
 import JSZip from "jszip";
 import { buildBlueprintExport } from "./blueprintExport";
 import { buildClusterConfigurationPayload } from "./clusterConfigPayload";
+import { withJavaRuntimePolicy } from "./javaRuntimePayload";
 import {
   buildAtomicVersionDefinitionPayload,
   buildInitialOperatingSystems,
@@ -620,6 +621,8 @@ function Step8({ wizardName = "clusterCreation" }: Step8Props) {
         slaveAssignments: getStepData("SLAVES_AND_CLIENTS", "serviceComponents") || [],
         stackName: STACK,
         stackVersion: VERSION,
+        javaRuntimeDraft: getStepData("CONFIGURATION", "javaRuntimeDraft")
+          || (!isAddServiceWizard() ? getStepData("HOST_STATUS", "javaDefaultPreparation")?.draft : null) || null,
       });
       const zip = new JSZip();
       zip.file("blueprint.json", JSON.stringify(blueprint, null, 2));
@@ -1715,12 +1718,14 @@ function Step8({ wizardName = "clusterCreation" }: Step8Props) {
 
   async function applyConfigurationsToCluster() {
     const configurations = getStepData("CONFIGURATION", "configProperties");
-    const applyConfigurationsPayload = buildClusterConfigurationPayload({
+    const applyConfigurationsPayload = await withJavaRuntimePolicy(buildClusterConfigurationPayload({
       configProperties: configurations,
       includeInstalledChanges: isAddServiceWizard(),
       installedServices,
       requiredConfigurations: managedDependencyClientConfig,
-    });
+    }), getStepData("CONFIGURATION", "javaRuntimeDraft") || null,
+      getStepData("NAME", "clusterName") || clusterName, !isAddServiceWizard(),
+      getStepData(isAddServiceWizard() ? "CONFIGURATION" : "HOST_STATUS", "javaDefaultPreparation")?.job || null);
     if (!applyConfigurationsPayload.length) return;
     await ClusterDeploymentApi.applyClusterConfigs(
       getStepData("NAME", "clusterName")||clusterName,
@@ -1787,6 +1792,8 @@ function Step8({ wizardName = "clusterCreation" }: Step8Props) {
     });
     const inputs = {
       configuration,
+      javaRuntimeDraft: getStepData("CONFIGURATION", "javaRuntimeDraft") || null,
+      javaDefaultPreparation: getStepData(isAddServiceWizard() ? "CONFIGURATION" : "HOST_STATUS", "javaDefaultPreparation")?.job || null,
       configGroups: getStepData("CONFIGURATION", "configGroupData") || [],
       hosts: {
         installed: getStepData("HOSTS", "installedHosts") || [],

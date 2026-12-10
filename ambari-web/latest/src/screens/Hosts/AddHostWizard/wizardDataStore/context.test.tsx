@@ -54,10 +54,13 @@ const wizardUtilities = {
 };
 
 function PersistenceProbe() {
-  const { dispatch, flushStateToDb } = useContext(AddHostContext);
+  const { dispatch, flushStateToDb, storeStepDataAndFlush } = useContext(AddHostContext);
   return (
     <>
       <button onClick={() => void flushStateToDb("default")}>Persist</button>
+      <button onClick={() => void storeStepDataAndFlush!("HOST_STATUS", {
+        javaDefaultPreparation: { draft: null, job: { receipt: null, plan: { operationId: "persisted-intent" } } },
+      })}>Persist JDK intent</button>
       <button onClick={() => void flushStateToDb("cancel").catch(() => undefined)}>
         Cancel
       </button>
@@ -159,6 +162,14 @@ describe("Add Host persistence", () => {
       ADD_HOST: { activeStep: "" , addHostSteps: {} },
       CLUSTER_STATE: {},
     }, "ADD_HOST");
+  });
+  it("persists the same-event JDK intent before returning to the caller", async () => {
+    renderProvider();
+    fireEvent.click(await screen.findByRole("button", { name: "Persist JDK intent" }));
+    await waitFor(() => expect(mocks.savePersistData).toHaveBeenCalledTimes(1));
+    expect(mocks.savePersistData.mock.calls[0][0].ADD_HOST.addHostSteps.HOST_STATUS.data).toEqual({
+      javaDefaultPreparation: { draft: null, job: { receipt: null, plan: { operationId: "persisted-intent" } } },
+    });
   });
 
   it("persists same-event checkpoints with the destination step before resolving", async () => {

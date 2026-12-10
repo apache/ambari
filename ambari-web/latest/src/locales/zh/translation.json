@@ -1,4 +1,48 @@
 {
+  "javaRuntime": {
+    "existing": {
+      "discard": "放弃未提交的 JDK 选择",
+      "otherService": "另一个服务正在修改 JDK，请返回该服务完成操作或查看原任务",
+      "save": "保存 JDK 选择",
+      "saved": "JDK 选择已保存。运行中的服务尚未切换，请按需重启服务并核对实际 Java 进程。",
+      "currentOnly": "JDK 选择仅能在当前生效版本的默认配置组中修改。",
+      "restart": "此处单独保存 JDK 选择，不保存下方未提交的普通配置。缺少的服务 JDK 会在后续启动或重启前准备；不会自动重启服务。"
+    },
+    "preparationErrors": {
+      "ARCHIVE_UNSAFE": "JDK 安装包未通过安全解包检查。",
+      "ARTIFACT_MISSING": "没有适用于此主机的已批准 JDK 安装包。",
+      "CATALOG_INVALID": "JDK 安装包目录配置无效。",
+      "CHECKSUM_MISMATCH": "JDK 安装包校验值与批准的安装包不一致。",
+      "DOWNLOAD_FAILED": "无法从配置的仓库下载 JDK 安装包。",
+      "JAVA_NOT_EXECUTABLE": "所选 JDK 无法在此主机上运行。",
+      "OVERRIDE_CONFLICT": "手工 Java 覆盖与当前选择冲突。",
+      "PLATFORM_UNSUPPORTED": "所选 JDK 不支持此主机平台。",
+      "POLICY_INVALID": "JDK 准备配置无效。",
+      "PREPARATION_CANCELLED": "JDK 准备已取消。",
+      "PREPARATION_TIMEOUT": "JDK 准备超时。",
+      "RESULT_IDENTITY_MISMATCH": "缺少 JDK 结果，或结果与当前任务不符。",
+      "RUNTIME_MISMATCH": "检测到的 JDK 版本、供应商或架构与选择不符。"
+    },
+    "preparation": {
+      "heading": "准备集群默认 JDK", "description": "先选择默认 JDK，并在所有已注册的目标主机上准备完成，再部署服务。",
+      "prepare": "准备 JDK", "unresolved": "尚未确认准备请求。请先恢复查询该请求的状态，避免重复提交。",
+      "recover": "检查并恢复",
+      "cancel": "取消准备", "retryCancel": "再次请求取消", "cancelling": "取消尚未确认，正在查询任务状态；确认结束前不能重新准备。",
+      "waitingForFinish": "等待主机确认准备流程已结束",
+      "reloadDefault": "重新读取当前集群默认 JDK",
+      "useCurrentSelection": "结束旧准备记录，按当前选择继续",
+      "scopeChanged": "目标主机或 JDK 已变化，请返回原选择查看尚未结束的请求。",
+      "error": "暂时无法确认 JDK 准备结果，服务部署仍被阻止。", "ready": "所有目标主机的默认 JDK 均已验证通过。",
+      "host": "主机", "status": "准备状态", "waiting": "等待任务信息",
+      "states": {"PENDING":"等待执行","QUEUED":"已排队","IN_PROGRESS":"准备中","HOLDING":"已暂停","COMPLETED":"已完成","FAILED":"失败","HOLDING_FAILED":"失败后暂停","TIMEDOUT":"超时","HOLDING_TIMEDOUT":"超时后暂停","ABORTED":"已取消","SKIPPED_FAILED":"失败后跳过"}
+    },
+    "heading": "服务 JDK", "description": "为服务选择集群默认或兼容的 JDK。运行服务前，Ambari 会验证已有安装，缺少时准备所选 JDK。",
+    "clusterDefault": "集群默认", "legacy": "沿用现有配置", "unsupported": "沿用现有配置（尚无兼容声明）",
+    "loading": "正在检查兼容的 JDK…", "retry": "重试", "reset": "重新读取已保存的选择", "unavailable": "暂时无法读取 JDK 选项，现有配置会保留。",
+    "defaultPermission": "请先由集群管理员选择默认 JDK。", "override": "请先处理 {{scope}} 的手工 Java 覆盖：{{home}}，再选择受管 JDK。",
+    "compatibility": "查看兼容性详情", "incompatible": "{{service}} 所选 JDK 在这些主机上不可用，请选择兼容版本。",
+    "errors": {"AGENT_UPGRADE_REQUIRED":"目标主机的 Agent 需要升级，并重新上报受管 JDK 支持能力。","POLICY_CONFLICT":"配置已发生变化，请重新读取已保存的选择并检查修改。","CATALOG_INVALID":"管理员配置的 JDK 目录暂不可用，现有配置会保留。","FORBIDDEN":"你没有查看这些 JDK 选项的权限。","PLATFORM_UNSUPPORTED":"没有此服务与主机平台的兼容声明。","ARTIFACT_MISSING":"没有适用于此主机平台的已批准安装包。","TARGETS_REQUIRED":"请先选择目标主机。","OVERRIDE_CONFLICT":"需要先处理手工 Java 覆盖。","DEFAULT_REQUIRED":"请先选择集群默认 JDK。","INVALID_JAVA_RUNTIME_RESPONSE":"服务器返回的 JDK 选项不完整或与当前目标不符。","OPTIONS_FAILED":"暂时无法读取 JDK 选项。"}
+  },
   "chartLegend": {"label":"序列","visible":"显示 {{shown}} / {{total}} 条序列","help":"点击名称显示或隐藏该序列；仅看只显示这一条。采集会继续。","showSeries":"显示序列：{{name}}","hideSeries":"隐藏序列：{{name}}","onlySeries":"仅显示：{{name}}","only":"仅看","showAll":"全部显示","allHidden":"所有序列均已隐藏"},
   "hostAlertBadge": { "description": "查看 {{host}} 的告警：{{critical}} 个严重，{{warning}} 个警告" },
   "workspaceNav": {"return":"返回工作区","restorePage":"返回离开前的集群页面"},

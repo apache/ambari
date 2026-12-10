@@ -17,7 +17,8 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode, useContext } from "react";
-import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import useStepWizard from "../../../hooks/useStepWizard";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ActionTypes } from "./types";
 
@@ -49,6 +50,12 @@ const wizardSteps = {
 };
 
 let currentContext: any;
+function IntegratedWizard() {
+  const utilities = useStepWizard({ 0: { name: "NAME" }, 1: { name: "VERSION" } });
+  return <ClusterCreationProvider stepWizardUtilities={utilities}><Probe />
+    <output data-testid="actual-step">{utilities.activeStep}</output>
+  </ClusterCreationProvider>;
+}
 function Probe() {
   currentContext = useContext(ClusterCreationContext);
   const location = useLocation();
@@ -85,6 +92,16 @@ describe("ClusterCreationProvider scoped recovery", () => {
     currentContext = undefined;
   });
   afterEach(() => cleanup());
+  it("restores the real navigation hook and route from the persisted step under Strict Mode", async () => {
+    mocks.get.mockResolvedValue({ revision: 2, owner: "alice", workflow: "CLUSTER_CREATE", phase: "VERSION",
+      values: { state: { clusterCreationSteps: { NAME: { data: { clusterName: "example" } } } }, step: { stepName: "VERSION" } },
+    });
+    render(<StrictMode><MemoryRouter initialEntries={[`/installer/step1?draft=${DRAFT}`]}>
+      <Routes><Route path="/installer/:stepNumber" element={<IntegratedWizard />} /></Routes>
+    </MemoryRouter></StrictMode>);
+    await waitFor(() => expect(screen.getByTestId("actual-step").textContent).toBe("1"));
+    await waitFor(() => expect(screen.getByText("/installer/step1")).toBeTruthy());
+  });
 
   it("offers a fresh draft instead of retrying a malformed draft link", async () => {
     mocks.get.mockResolvedValue({

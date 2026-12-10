@@ -33,6 +33,42 @@ import {
 } from "./scopedWorkflow";
 
 describe("scoped workflow persistence", () => {
+  it("does not invent reentry for absent metadata or empty optional credentials", () => {
+    const projected = projectClusterCreationValues({ state: { clusterCreationSteps: {
+      VERSION: { data: { selectedChoice: "local", versionDefinitionSource: undefined } },
+      CONFIGURATION: { data: { configProperties: {
+        optional: { propertyName: "ssl.server.keystore.password", value: "", savedValue: undefined },
+        layout: { value: 1024, __themeAttributeState: { value: undefined, requires_reentry: true } },
+      } } },
+    } } });
+    expect(clusterCreationReentrySteps(projected)).toEqual([]);
+    const properties = projected.state.clusterCreationSteps.CONFIGURATION.data.configProperties;
+    expect(properties.optional.value).toBe("");
+    expect(properties.layout.__themeAttributeState).toBeUndefined();
+  });
+  it("preserves only typed public token switches and secret-manager class names", () => {
+    const values = sanitizeWorkflowValues({ properties: {
+      "dfs.block.access.token.enable": { propertyName: "dfs.block.access.token.enable", value: true },
+      "dfs.federation.router.secret.manager.class": { propertyName: "dfs.federation.router.secret.manager.class",
+        value: "org.apache.hadoop.hdfs.server.federation.router.security.token.ZKDelegationTokenSecretManager" },
+      "database.password": { propertyName: "database.password", value: "private-test-value" },
+    } });
+    expect(values.properties["dfs.block.access.token.enable"].value).toBe(true);
+    expect(values.properties["dfs.federation.router.secret.manager.class"].value).toMatch(/^org\.apache\./);
+    expect(values.properties["database.password"].value).toBeUndefined();
+    expect(values.properties["database.password"].requires_reentry).toBe(true);
+    expect(JSON.stringify(values)).not.toContain("private-test-value");
+    const invalid = sanitizeWorkflowValues({ propertyName: "dfs.block.access.token.enable", value: "private-test-value" });
+    expect(invalid.value).toBeUndefined();
+    expect(invalid.requires_reentry).toBe(true);
+  });
+  it("does not erase unresolved credential markers just because a field is optional", () => {
+    expect(clearResolvedReentryMarkers({ propertyName: "ssl.server.keystore.password", value: "", requires_reentry: true }))
+      .toHaveProperty("requires_reentry", true);
+    expect(clusterCreationReentrySteps({ clusterCreationSteps: { CONFIGURATION: { data: {
+      property: { propertyName: "database.password", requires_reentry: true },
+    } } } })).toHaveLength(1);
+  });
   it("preserves shared intent references while sanitizing every credential occurrence", () => {
     const intent = { intentId: "deployment-id", targets: [{ hostName: "host-a" }] };
     const credential = { name: "password", value: "test-only-sensitive-value" };
