@@ -495,6 +495,17 @@ nm10.example:45454 RUNNING nm10.example:8042 0
 
 
 class TestYarnAdvisorContract(unittest.TestCase):
+  def test_bigtop_360_enables_ats_service_placement_constraints(self):
+    defaults = YARN.parents[2] / "3.6.0/services/YARN/configuration/yarn-site.xml"
+    properties = {
+      node.findtext("name"): node.findtext("value")
+      for node in ElementTree.parse(defaults).findall("property")
+    }
+    self.assertEqual(
+      "placement-processor",
+      properties["yarn.resourcemanager.placement-constraints.handler"],
+    )
+
   def test_missing_parent_advisor_preserves_file_error(self):
     missing = "/definitely-missing/bigtop-service-advisor.py"
     with patch.dict(os.environ, {"BASE_SERVICE_ADVISOR": missing}):
