@@ -626,7 +626,7 @@ class TestRangerSetupFailure(unittest.TestCase):
         ranger_plugin_home="/usr/bigtop/current/ranger-hive-plugin",
       )
       with patch.dict(sys.modules, {"params": params}), \
-        patch.object(setup_ranger_plugin_xml, "get_stack_version", return_value="3.6.0"), \
+        patch.object(setup_ranger_plugin_xml, "get_stack_version", side_effect=Fail("Server selector unavailable")) as stack_version, \
         patch.object(setup_ranger_plugin_xml, "RangeradminV2", side_effect=Fail("Server identity unavailable")) as admin:
         RANGER_SETUP.setup_ranger_hive(register_repository=False)
       self.assertEqual(
@@ -636,6 +636,7 @@ class TestRangerSetupFailure(unittest.TestCase):
       self.assertEqual("/etc/hive/conf", env.resources["XmlConfig"]["ranger-hive-security.xml"].conf_dir)
       self.assertIn("/etc/ranger/cluster_hive/policycache", env.resources["Directory"])
       params.HdfsResource.assert_not_called()
+      stack_version.assert_not_called()
       admin.assert_not_called()
 
   def test_audit_directory_failure_is_not_suppressed(self):

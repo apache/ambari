@@ -155,12 +155,11 @@ def setup_ranger_plugin(
   if credential_file != os.path.join(ranger_repo_dir, "cred.jceks"):
     raise Fail("Ranger credential file must be the repository cred.jceks file")
 
-  if stack_version_override is None:
-    stack_version = get_stack_version(component_select_name)
-  else:
-    stack_version = stack_version_override
-
   if not plugin_home:
+    if stack_version_override is None:
+      stack_version = get_stack_version(component_select_name)
+    else:
+      stack_version = stack_version_override
     stack_root = Script.get_stack_root()
     service_name = str(service_name).lower()
     plugin_home = format("{stack_root}/{stack_version}/ranger-{service_name}-plugin/")
