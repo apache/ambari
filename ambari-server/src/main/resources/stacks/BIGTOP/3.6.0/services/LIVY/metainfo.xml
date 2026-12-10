@@ -30,6 +30,14 @@
             <package><name>livy_${stack_version}</name></package>
           </packages>
         </osSpecific>
+        <osSpecific>
+          <osFamily>ubuntu22</osFamily>
+          <packages>
+            <package><name>spark-${stack_version}-core</name></package>
+            <package><name>spark-${stack_version}-python</name></package>
+            <package><name>livy-${stack_version}</name></package>
+          </packages>
+        </osSpecific>
       </osSpecifics>
     </service>
   </services>

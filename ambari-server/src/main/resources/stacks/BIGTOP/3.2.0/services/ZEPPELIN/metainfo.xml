@@ -83,7 +83,7 @@ limitations under the License.
           <osFamily>ubuntu22</osFamily>
           <packages>
             <package>
-              <name>zeppelin</name>
+              <name>zeppelin-${stack_version}</name>
             </package>
           </packages>
         </osSpecific>

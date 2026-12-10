@@ -35,6 +35,19 @@
             <package><name>hbase_${stack_version}</name></package>
           </packages>
         </osSpecific>
+        <osSpecific>
+          <osFamily>ubuntu22</osFamily>
+          <packages>
+            <package><name>hadoop-${stack_version}-yarn</name></package>
+            <package><name>hadoop-${stack_version}-mapreduce</name></package>
+            <package><name>hadoop-${stack_version}-hdfs</name></package>
+            <package>
+              <name>ranger-${stack_version}-yarn-plugin</name>
+              <condition>should_install_ranger_yarn_plugin</condition>
+            </package>
+            <package><name>hbase-${stack_version}</name></package>
+          </packages>
+        </osSpecific>
       </osSpecifics>
     </service>
     <service>

@@ -18,6 +18,8 @@ limitations under the License.
 
 """
 
+import os
+
 from resource_management.core.resources.system import Execute
 from resource_management.core.logger import Logger
 from resource_management.core.signal_utils import TerminateStrategy
@@ -39,6 +41,12 @@ def kms_service(action="start", upgrade_type=None):
       "JAVA_HOME": params.java_home,
       "LD_LIBRARY_PATH": params.ld_library_path,
     }
+  if params.java_version >= 9:
+    # RangerMasterKey uses the JDK XML security Base64 implementation.
+    env_dict["JAVA_OPTS"] = (
+      os.environ.get("JAVA_OPTS", "")
+      + " --add-exports=java.xml.crypto/com.sun.org.apache.xml.internal.security.utils=ALL-UNNAMED"
+    )
 
   if action == "start":
     if find_process(

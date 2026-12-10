@@ -95,6 +95,17 @@ def setup_spark(env, component_type, upgrade_type=None, action=None):
     spark_defaults["spark.kerberos.principal"] = spark_defaults[
       "spark.kerberos.principal"
     ].replace("_HOST", socket.getfqdn().lower())
+  else:
+    # Spark treats the stack's "none" placeholders as real keytab paths.
+    for key in (
+      "spark.kerberos.principal",
+      "spark.kerberos.keytab",
+      "spark.yarn.principal",
+      "spark.yarn.keytab",
+      "spark.history.kerberos.principal",
+      "spark.history.kerberos.keytab",
+    ):
+      spark_defaults.pop(key, None)
   if not params.spark_warehouse_dir:
     spark_defaults.pop("spark.sql.warehouse.dir", None)
   if not params.is_hive_installed:

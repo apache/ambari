@@ -18,6 +18,8 @@ limitations under the License.
 
 """
 
+import os
+
 from resource_management.libraries.functions.show_logs import show_logs
 from resource_management.core.resources.system import Execute
 from resource_management.core.logger import Logger
@@ -36,6 +38,12 @@ def ranger_service(name, action=None):
   env_dict = {"JAVA_HOME": params.java_home}
   if params.db_flavor.lower() == "sqla":
     env_dict = {"JAVA_HOME": params.java_home, "LD_LIBRARY_PATH": params.ld_lib_path}
+  if name == "ranger_admin" and params.java_version >= 9:
+    # Ranger's JAXB runtime reflects into ClassLoader when initializing REST.
+    env_dict["JAVA_OPTS"] = (
+      os.environ.get("JAVA_OPTS", "")
+      + " --add-opens=java.base/java.lang=ALL-UNNAMED"
+    )
 
   component = {
     "ranger_admin": (

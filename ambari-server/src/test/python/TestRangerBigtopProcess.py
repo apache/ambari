@@ -171,7 +171,7 @@ class TestRangerBigtopProcess(unittest.TestCase):
       with self.assertRaises(PermissionError):
         subprocess.run((str(launcher), "start"), check=True)
       params = SimpleNamespace(
-        java_home="/java", db_flavor="postgres", unix_user="ranger",
+        java_home="/java", java_version=17, db_flavor="postgres", unix_user="ranger",
         unix_group="ranger", stack_supports_ranger_tagsync=True,
         ranger_admin_services_file=str(launcher), ranger_admin_pid_file="/admin.pid",
         admin_log_dir=temporary, usersync_services_file=str(launcher),
@@ -194,13 +194,30 @@ class TestRangerBigtopProcess(unittest.TestCase):
           "ranger_service_readable_launcher_test",
           RANGER / "package/scripts/ranger_service.py",
         )
-        for component in ("ranger_admin", "ranger_usersync", "ranger_tagsync"):
+        for component, java_version in (
+          ("ranger_admin", 8), ("ranger_admin", 17),
+          ("ranger_usersync", 17), ("ranger_tagsync", 17),
+        ):
+          params.java_version = java_version
           def execute(command, **options):
             environment = dict(os.environ, **options["environment"])
+            if component == "ranger_admin" and java_version >= 9:
+              self.assertIn(
+                "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                environment["JAVA_OPTS"],
+              )
+            elif component == "ranger_kms" and java_version >= 9:
+              self.assertIn(
+                "--add-exports=java.xml.crypto/com.sun.org.apache.xml.internal.security.utils=ALL-UNNAMED",
+                environment["JAVA_OPTS"],
+              )
+            else:
+              self.assertNotIn("JAVA_OPTS", options["environment"])
             environment.update(RESULT_PATH=str(result), TASK_ID=component)
             subprocess.run(command, env=environment, check=True)
 
-          with self.subTest(component=component), patch.object(module, "Execute", execute):
+          with self.subTest(component=component, java_version=java_version), \
+            patch.object(module, "Execute", execute):
             module.ranger_service(component)
             self.assertEqual(
               {"operation": component, "action": "start"}, json.loads(result.read_text())
@@ -211,11 +228,14 @@ class TestRangerBigtopProcess(unittest.TestCase):
           "kms_service_readable_launcher_test",
           RANGER.parent / "RANGER_KMS/package/scripts/kms_service.py",
         )
-        with patch.object(module, "Execute", execute):
-          module.kms_service()
-        self.assertEqual(
-          {"operation": component, "action": "start"}, json.loads(result.read_text())
-        )
+        for java_version in (8, 17):
+          params.java_version = java_version
+          with self.subTest(component=component, java_version=java_version), \
+            patch.object(module, "Execute", execute):
+            module.kms_service()
+            self.assertEqual(
+              {"operation": component, "action": "start"}, json.loads(result.read_text())
+            )
         self.assertEqual(0o444, launcher.stat().st_mode & 0o777)
 
   def test_start_rollback_uses_only_the_pinned_identity(self):

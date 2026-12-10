@@ -339,7 +339,15 @@ class TestSparkConfiguration(unittest.TestCase):
       spark_history_store_path="/var/lib/spark/shs_db",
       spark_hdfs_user_dir="/user/spark",
       HdfsResource=MagicMock(),
-      spark_defaults={"spark.history.fs.logDirectory": "hdfs:///spark-history/"},
+      spark_defaults={
+        "spark.history.fs.logDirectory": "hdfs:///spark-history/",
+        "spark.kerberos.principal": "none",
+        "spark.kerberos.keytab": "none",
+        "spark.yarn.principal": "legacy/_HOST@EXAMPLE.COM",
+        "spark.yarn.keytab": "/etc/security/keytabs/legacy.keytab",
+        "spark.history.kerberos.principal": "none",
+        "spark.history.kerberos.keytab": "none",
+      },
       security_enabled=False,
       spark_warehouse_dir=None,
       is_hive_installed=False,
@@ -360,6 +368,10 @@ class TestSparkConfiguration(unittest.TestCase):
       SPARK_SETUP.setup_spark(MagicMock(), "historyserver", action="config")
     environment.__exit__(None, None, None)
     self.assertEqual(0o640, properties_file.call_args.kwargs["mode"])
+    self.assertEqual(
+      {"spark.history.fs.logDirectory": "hdfs:///spark-history/"},
+      properties_file.call_args.kwargs["properties"],
+    )
     file_by_path = {call.args[0]: call.kwargs for call in file_resource.call_args_list}
     self.assertEqual(0o640, file_by_path["/etc/spark/conf/spark-env.sh"]["mode"])
     self.assertEqual(0o644, file_by_path["/etc/spark/conf/log4j2.properties"]["mode"])

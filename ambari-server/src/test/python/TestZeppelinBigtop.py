@@ -123,7 +123,7 @@ class TestZeppelinBigtop(TestCase):
       os_packages["redhat8,redhat9,openeuler22"],
     )
     self.assertEqual(
-      ["zeppelin"],
+      ["zeppelin-${stack_version}"],
       os_packages["ubuntu22"],
     )
 

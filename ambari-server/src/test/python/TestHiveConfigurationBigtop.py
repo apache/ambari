@@ -21,7 +21,10 @@ import ast
 import json
 from pathlib import Path
 import re
+import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import MagicMock, patch
 import xml.etree.ElementTree as ET
 
 from resource_management.core.exceptions import Fail
@@ -49,6 +52,37 @@ def properties(path):
 
 
 class TestHiveConfigurationContract(unittest.TestCase):
+  def test_hive_and_hcatalog_clients_configure_ranger_after_site_files(self):
+    for filename, class_name in (
+      ("hive_client.py", "HiveClient"), ("hcat_client.py", "HCatClient")
+    ):
+      source = ast.parse((HIVE / "package/scripts" / filename).read_text())
+      client = next(node for node in source.body if isinstance(node, ast.ClassDef) and node.name == class_name)
+      configure = next(node for node in client.body if isinstance(node, ast.FunctionDef) and node.name == "configure")
+      for ranger_failure in (False, True):
+        events = []
+
+        def configure_ranger(register_repository=True):
+          self.assertFalse(register_repository)
+          events.append("ranger")
+          if ranger_failure:
+            raise Fail("Ranger configuration unavailable")
+
+        namespace = {
+          "hive": lambda **options: events.append("client"),
+          "hcat": lambda: events.append("client"),
+          "setup_ranger_hive": configure_ranger,
+        }
+        exec(compile(ast.Module(body=[configure], type_ignores=[]), filename, "exec"), namespace)
+        with self.subTest(client=class_name, ranger_failure=ranger_failure), \
+          patch.dict(sys.modules, {"params": SimpleNamespace()}):
+          if ranger_failure:
+            with self.assertRaises(Fail):
+              namespace["configure"](object(), MagicMock())
+          else:
+            namespace["configure"](object(), MagicMock())
+          self.assertEqual(["client", "ranger"], events)
+
   def zookeeper_service_user(self, principal, kerberos_enabled):
     path = HIVE / "package/scripts/params.py"
     tree = ast.parse(path.read_text())

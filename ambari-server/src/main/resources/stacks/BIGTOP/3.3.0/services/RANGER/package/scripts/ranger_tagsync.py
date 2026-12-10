@@ -66,20 +66,19 @@ class RangerTagsync(Script):
         group=params.unix_group,
       )
 
-      if params.stack_supports_ranger_tagsync_ssl_xml_support:
-        Logger.info("Stack support Atlas user for Tagsync, creating keystore for same.")
-        self.create_atlas_user_keystore(env)
-      else:
-        Logger.info(
-          "Stack does not support Atlas user for Tagsync, skipping keystore creation for same."
-        )
-
       File(
         ranger_tagsync_setup_marker,
         owner=params.unix_user,
         group=params.unix_group,
         mode=0o640,
       )
+
+    # Atlas credentials must follow configuration changes after the initial setup.
+    if (
+      params.stack_supports_ranger_tagsync_ssl_xml_support
+      and params.ranger_tagsync_atlasrest_enabled
+    ):
+      self.create_atlas_user_keystore(env)
 
   def configure(self, env, upgrade_type=None):
     import params

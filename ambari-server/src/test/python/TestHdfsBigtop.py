@@ -1496,7 +1496,7 @@ class TestHdfsBigtop(unittest.TestCase):
       [
         "hadoop-${stack_version}",
         "hadoop-${stack_version}-client",
-        "libhdfs0",
+        "libhdfs0-${stack_version}",
         "ranger-${stack_version}-hdfs-plugin",
       ],
       packages_by_family["ubuntu22"],

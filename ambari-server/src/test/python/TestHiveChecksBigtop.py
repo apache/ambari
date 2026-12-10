@@ -29,6 +29,7 @@ from unittest.mock import MagicMock, call, patch
 from resource_management.core.exceptions import Fail
 from resource_management.core.environment import Environment
 from resource_management.core.logger import Logger
+from resource_management.libraries.functions import setup_ranger_plugin_xml
 
 
 SCRIPTS = (
@@ -584,6 +585,60 @@ class TestBundledMariaDbWorkflow(unittest.TestCase):
 
 
 class TestRangerSetupFailure(unittest.TestCase):
+  def test_client_only_host_configures_local_ranger_files_without_server_identity(self):
+    configurations = {
+      "ranger-hive-audit": {},
+      "ranger-hive-security": {"ranger.plugin.hive.service.name": "cluster_hive"},
+      "ranger-hive-policymgr-ssl": {},
+    }
+    with Environment(test_mode=True) as env:
+      params = module_with(
+        enable_ranger_hive=True,
+        retryAble=False,
+        xa_audit_hdfs_is_enabled=True,
+        HdfsResource=MagicMock(side_effect=Fail("Server HDFS identity unavailable")),
+        service_name="hive",
+        ranger_previous_jdbc_jar=None,
+        ranger_downloaded_custom_connector=None,
+        ranger_driver_curl_source=None,
+        ranger_driver_curl_target=None,
+        ambari_java_home="/ambari/java",
+        repo_name="cluster_hive",
+        hive_ranger_plugin_repo={},
+        ranger_env={},
+        ranger_plugin_properties={},
+        policy_user="hive",
+        policymgr_mgr_url="http://ranger.example.com:6080",
+        hive_conf_dir="/etc/hive/conf",
+        hive_user="hive",
+        user_group="hadoop",
+        config={
+          "configurations": configurations,
+          "configurationAttributes": dict.fromkeys(configurations, {}),
+        },
+        xa_audit_db_is_enabled=False,
+        credential_file="/etc/ranger/cluster_hive/cred.jceks",
+        xa_audit_db_password=None,
+        ssl_truststore_password="",
+        ssl_keystore_password="",
+        security_enabled=True,
+        stack_supports_ranger_kerberos=True,
+        ranger_plugin_home="/usr/bigtop/current/ranger-hive-plugin",
+      )
+      with patch.dict(sys.modules, {"params": params}), \
+        patch.object(setup_ranger_plugin_xml, "get_stack_version", side_effect=Fail("Server selector unavailable")) as stack_version, \
+        patch.object(setup_ranger_plugin_xml, "RangeradminV2", side_effect=Fail("Server identity unavailable")) as admin:
+        RANGER_SETUP.setup_ranger_hive(register_repository=False)
+      self.assertEqual(
+        configurations["ranger-hive-security"],
+        env.resources["XmlConfig"]["ranger-hive-security.xml"].configurations,
+      )
+      self.assertEqual("/etc/hive/conf", env.resources["XmlConfig"]["ranger-hive-security.xml"].conf_dir)
+      self.assertIn("/etc/ranger/cluster_hive/policycache", env.resources["Directory"])
+      params.HdfsResource.assert_not_called()
+      stack_version.assert_not_called()
+      admin.assert_not_called()
+
   def test_audit_directory_failure_is_not_suppressed(self):
     params = module_with(
       enable_ranger_hive=True,

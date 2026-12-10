@@ -116,6 +116,154 @@ class TestRangerBigtopRuntime(unittest.TestCase):
     self.assertNotIn('atlas.admin.password", "admin"', params_source)
     self.assertIn("is_ranger_tagsync_host", params_source)
 
+  def test_tagsync_requires_atlas_password_only_for_enabled_rest_source(self):
+    utils = load_module(
+      "ranger_utils_optional_atlas_test", RANGER / "package/scripts/ranger_utils.py"
+    )
+    source = ast.parse((RANGER / "package/scripts/params.py").read_text())
+    statements = []
+    for node in source.body:
+      if isinstance(node, ast.Assign) and any(
+        isinstance(target, ast.Name)
+        and target.id in ("ranger_tagsync_atlasrest_enabled", "atlas_admin_password")
+        for target in node.targets
+      ):
+        statements.append(node)
+      elif isinstance(node, ast.If) and any(
+        isinstance(child, ast.Name) and child.id == "ranger_tagsync_atlasrest_enabled"
+        for child in ast.walk(node.test)
+      ):
+        statements.append(node)
+    code = compile(ast.Module(body=statements, type_ignores=[]), "params.py", "exec")
+    for enabled, password, should_fail in (
+      ("false", None, False),
+      ("true", "configured-secret", False),
+      ("true", None, True),
+      ("true", "", True),
+      ("invalid", "configured-secret", True),
+    ):
+      values = {
+        "/configurations/ranger-tagsync-site/ranger.tagsync.source.atlasrest": enabled,
+        "/configurations/atlas-env/atlas.admin.password": password,
+      }
+      namespace = {
+        "default": lambda key, fallback: values.get(key, fallback),
+        "strict_bool": utils.strict_bool,
+        "require_nonempty_secret": utils.require_nonempty_secret,
+        "is_ranger_tagsync_host": True,
+        "stack_supports_ranger_tagsync_ssl_xml_support": True,
+      }
+      with self.subTest(enabled=enabled, password_configured=bool(password)):
+        if should_fail:
+          with self.assertRaises(Fail):
+            exec(code, namespace)
+        else:
+          exec(code, namespace)
+          self.assertEqual(password, namespace["atlas_admin_password"])
+
+  def test_tagsync_skips_atlas_keystore_when_rest_source_is_disabled(self):
+    dependencies = {name: MagicMock() for name in (
+      "ranger_service", "ranger_process", "setup_ranger_xml", "upgrade"
+    )}
+    with patch.dict(sys.modules, dependencies):
+      module = load_module(
+        "ranger_tagsync_optional_atlas_test", RANGER / "package/scripts/ranger_tagsync.py"
+      )
+    for enabled in (False, True):
+      params = SimpleNamespace(
+        ranger_tagsync_conf="/etc/ranger/tagsync/conf",
+        tagsync_cred_lib="/usr/bigtop/current/ranger-tagsync/lib/*",
+        rangertagsync_user_password="configured-tagadmin-password",
+        tagsync_jceks_path="/etc/ranger/tagsync/conf/tagadmin.jceks",
+        unix_user="ranger",
+        unix_group="ranger",
+        stack_supports_ranger_tagsync_ssl_xml_support=True,
+        ranger_tagsync_atlasrest_enabled=enabled,
+      )
+      instance = module.RangerTagsync()
+      with self.subTest(enabled=enabled), \
+        patch.dict(sys.modules, {"params": params}), \
+        patch.object(module.os.path, "exists", return_value=False), \
+        patch.object(module, "File"), \
+        patch.object(module, "Logger"), \
+        patch.object(instance, "create_atlas_user_keystore") as create_atlas:
+        instance.initialize(MagicMock())
+        self.assertEqual(1 if enabled else 0, create_atlas.call_count)
+
+  def test_tagsync_enabling_atlas_after_initialization_reconciles_credentials(self):
+    for fail_first_attempt in (False, True):
+      dependencies = {name: MagicMock() for name in (
+        "ranger_service", "ranger_process", "setup_ranger_xml", "upgrade"
+      )}
+      with patch.dict(sys.modules, dependencies):
+        module = load_module(
+          "ranger_tagsync_reconfigure_test", RANGER / "package/scripts/ranger_tagsync.py"
+        )
+      with self.subTest(fail_first_attempt=fail_first_attempt), \
+        tempfile.TemporaryDirectory() as directory:
+        marker = Path(directory) / "tagsync_setup"
+        tagadmin_store = Path(directory) / "tagadmin.jceks"
+        atlas_store = Path(directory) / "atlasuser.jceks"
+        credentials = {}
+        params = SimpleNamespace(
+          ranger_tagsync_conf=directory,
+          tagsync_cred_lib="/usr/bigtop/current/ranger-tagsync/lib/*",
+          rangertagsync_user_password="tagadmin-test-value",
+          tagsync_jceks_path=str(tagadmin_store),
+          atlas_tagsync_jceks_path=str(atlas_store),
+          atlas_admin_password=None,
+          unix_user=pwd.getpwuid(os.getuid()).pw_name,
+          unix_group=grp.getgrgid(os.getgid()).gr_name,
+          stack_supports_ranger_tagsync_ssl_xml_support=True,
+          ranger_tagsync_atlasrest_enabled=False,
+        )
+
+        def create_credential(_lib, alias, value, path):
+          if alias == "atlas.user.password" and fail_first_attempt:
+            raise Fail("Credential store unavailable")
+          credentials[alias] = value
+          Path(path).touch()
+
+        def file_resource(path, **options):
+          if "only_if" not in options or options["only_if"]():
+            Path(path).touch()
+            os.chmod(path, options["mode"])
+
+        module.setup_ranger_xml.ranger_credential_helper.side_effect = create_credential
+        instance = module.RangerTagsync()
+        with patch.dict(sys.modules, {"params": params}), \
+          patch.object(module, "File", side_effect=file_resource), \
+          patch.object(module, "Logger"):
+          instance.initialize(MagicMock())
+          self.assertTrue(marker.is_file())
+          self.assertTrue(tagadmin_store.is_file())
+          self.assertFalse(atlas_store.exists())
+
+          params.ranger_tagsync_atlasrest_enabled = True
+          params.atlas_admin_password = "atlas-test-value"
+          if fail_first_attempt:
+            with self.assertRaisesRegex(Fail, "Credential store unavailable"):
+              instance.initialize(MagicMock())
+            self.assertFalse(atlas_store.exists())
+            self.assertTrue(marker.is_file())
+            fail_first_attempt = False
+          instance.initialize(MagicMock())
+          self.assertTrue(atlas_store.is_file())
+          self.assertEqual("atlas-test-value", credentials["atlas.user.password"])
+          self.assertEqual(0o640, stat.S_IMODE(atlas_store.stat().st_mode))
+
+          params.atlas_admin_password = "updated-atlas-test-value"
+          instance.initialize(MagicMock())
+          self.assertEqual("updated-atlas-test-value", credentials["atlas.user.password"])
+          self.assertEqual("tagadmin-test-value", credentials["tagadmin.user.password"])
+          self.assertEqual(
+            1,
+            sum(
+              entry.args[1] == "tagadmin.user.password"
+              for entry in module.setup_ranger_xml.ranger_credential_helper.call_args_list
+            ),
+          )
+
   def test_private_secret_file_is_private_and_removed_on_failure(self):
     module = load_module(
       "ranger_secret_test", RANGER / "package/scripts/ranger_utils.py"
