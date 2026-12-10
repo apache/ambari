@@ -168,6 +168,7 @@ if upgrade_direction == Direction.DOWNGRADE and not check_stack_feature(
   stack_supports_usersync_non_root = False
 
 java_home = config["ambariLevelParams"]["java_home"]
+java_version = int(config["ambariLevelParams"]["java_version"])
 ambari_java_home = config["ambariLevelParams"]["ambari_java_home"]
 ambari_java_exec = format("{ambari_java_home}/bin/java")
 unix_user = config["configurations"]["ranger-env"]["ranger_user"]
