@@ -26,6 +26,15 @@ SPARK = Path(__file__).resolve().parents[2] / "main/resources/stacks/BIGTOP/3.2.
 
 
 class TestSparkMetadata(unittest.TestCase):
+  def test_bigtop_360_uses_sparks_bundled_hive_client(self):
+    defaults = SPARK.parents[2] / "3.6.0/services/SPARK/configuration/spark-defaults.xml"
+    properties = {
+      node.findtext("name"): node.findtext("value")
+      for node in ElementTree.parse(defaults).findall("property")
+    }
+    self.assertEqual("builtin", properties["spark.sql.hive.metastore.jars"])
+    self.assertEqual("2.3.9", properties["spark.sql.hive.metastore.version"])
+
   def test_bigtop_metadata_tracks_current_bom_and_log4j2_contract(self):
     current_metadata = SPARK.parents[2] / "3.3.0/services/SPARK/metainfo.xml"
     current = ElementTree.parse(current_metadata).findtext("./services/service/version")

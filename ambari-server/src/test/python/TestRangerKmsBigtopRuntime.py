@@ -24,6 +24,7 @@ import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree
 
 from resource_management.core.exceptions import Fail
@@ -327,6 +328,65 @@ class TestRangerKmsBigtopRuntime(unittest.TestCase):
     self.assertEqual("kms", execute.call_args.kwargs["user"])
     self.assertIs(Fail, cache.__exit__.call_args.args[0])
     self.assertIs(execute_error, cache.__exit__.call_args.args[1])
+
+  def test_nonsecure_service_check_sends_encoded_repository_identity(self):
+    with patch.dict(
+      sys.modules, {"kms_process": SimpleNamespace(check_process=MagicMock())}
+    ):
+      module = load_module(
+        "kms_service_check_simple_test", KMS / "package/scripts/service_check.py"
+      )
+    params = SimpleNamespace(
+      ranger_kms_pid_file="/var/run/ranger_kms/rangerkms.pid",
+      kms_user="kms",
+      kms_group="kms",
+      security_enabled=False,
+      repo_config_username="keyadmin&user.name=other",
+      url_scheme="http",
+      current_host="kms.example.com",
+      kms_port="9292",
+    )
+    with patch.dict(sys.modules, {"params": params}), \
+      patch.object(module, "check_process"), \
+      patch.object(module, "PrivateKerberosCache") as cache, \
+      patch.object(module, "Execute") as execute:
+      module.KmsServiceCheck().service_check(SimpleNamespace(set_params=MagicMock()))
+
+    command = execute.call_args.args[0]
+    endpoint = urlsplit(command[-1])
+    self.assertEqual("/kms/v1/keys/names", endpoint.path)
+    self.assertEqual(
+      {"user.name": [params.repo_config_username]}, parse_qs(endpoint.query)
+    )
+    self.assertNotIn("--negotiate", command)
+    self.assertNotIn("--user", command)
+    cache.assert_not_called()
+
+  def test_nonsecure_service_check_rejects_missing_identity(self):
+    with patch.dict(
+      sys.modules, {"kms_process": SimpleNamespace(check_process=MagicMock())}
+    ):
+      module = load_module(
+        "kms_service_check_simple_credentials_test", KMS / "package/scripts/service_check.py"
+      )
+    for username in (None, "", " ", False):
+      params = SimpleNamespace(
+        ranger_kms_pid_file="/var/run/ranger_kms/rangerkms.pid",
+        kms_user="kms",
+        kms_group="kms",
+        security_enabled=False,
+        repo_config_username=username,
+        url_scheme="http",
+        current_host="kms.example.com",
+        kms_port="9292",
+      )
+      with self.subTest(username=username), \
+        patch.dict(sys.modules, {"params": params}), \
+        patch.object(module, "check_process"), \
+        patch.object(module, "Execute") as execute, \
+        self.assertRaisesRegex(Fail, "repository username"):
+        module.KmsServiceCheck().service_check(SimpleNamespace(set_params=MagicMock()))
+      execute.assert_not_called()
 
   def test_secure_service_check_rejects_missing_credentials_before_request(self):
     with patch.dict(

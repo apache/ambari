@@ -18,6 +18,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import configparser
 import os
 import tempfile
 from unittest import TestCase
@@ -36,6 +37,38 @@ class TestAmbariConfig(TestCase):
     sys.stdout = sys.__stdout__
 
   logger = logging.getLogger()
+
+  def test_packaged_and_fallback_tmp_dirs_match(self):
+    expected = "/var/lib/ambari-agent/tmp"
+    config = AmbariConfig()
+    self.assertEqual(expected, config.get("agent", "tmp_dir"))
+    agent_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../.."))
+    config_path = os.path.join(agent_root, "conf", "unix", "ambari-agent.ini")
+    packaged = configparser.RawConfigParser()
+    with open(config_path, encoding="utf-8") as stream:
+      packaged.read_file(stream)
+    self.assertEqual(expected, packaged.get("agent", "tmp_dir"))
+    config.read(config_path)
+    self.assertEqual(expected, config.get("agent", "tmp_dir"))
+
+  def test_existing_config_without_tmp_dir_uses_packaged_location(self):
+    with tempfile.TemporaryDirectory() as directory:
+      config_path = os.path.join(directory, "ambari-agent.ini")
+      with open(config_path, "w", encoding="utf-8") as stream:
+        stream.write("[agent]\nprefix=/var/lib/ambari-agent/data\n")
+      config = AmbariConfig()
+      config.read(config_path)
+      self.assertEqual("/var/lib/ambari-agent/tmp", config.get("agent", "tmp_dir"))
+
+  def test_explicit_tmp_dir_is_preserved(self):
+    with tempfile.TemporaryDirectory() as directory:
+      config_path = os.path.join(directory, "ambari-agent.ini")
+      with open(config_path, "w", encoding="utf-8") as stream:
+        stream.write("[agent]\ntmp_dir=" + directory + "\n")
+      config = AmbariConfig()
+      config.read(config_path)
+      with tempfile.TemporaryDirectory(dir=config.get("agent", "tmp_dir")) as cache:
+        self.assertEqual(directory, os.path.dirname(cache))
 
   def test_ambari_config_get(self):
     config = AmbariConfig()

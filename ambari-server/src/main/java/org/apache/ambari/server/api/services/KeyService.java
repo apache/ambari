@@ -19,17 +19,24 @@ package org.apache.ambari.server.api.services;
 
 import java.io.IOException;
 import java.util.Collection;
+import java.util.EnumSet;
 
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.Response;
 import jakarta.xml.bind.JAXBException;
 
 import org.apache.ambari.annotations.ApiIgnore;
+import org.apache.ambari.server.security.authorization.AuthorizationHelper;
+import org.apache.ambari.server.security.authorization.ResourceType;
+import org.apache.ambari.server.security.authorization.RoleAuthorization;
 import org.apache.ambari.server.utils.StageUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.Authentication;
 
 import com.google.inject.Inject;
 
@@ -47,6 +54,17 @@ public class KeyService {
   @GET @ApiIgnore // until documented
   @Produces("text/plain")
   public String getKeys(@PathParam("number") int number) throws IOException, JAXBException {
+    Authentication authentication = AuthorizationHelper.getAuthentication();
+    if (authentication == null || !authentication.isAuthenticated()) {
+      throw new WebApplicationException(Response.Status.UNAUTHORIZED);
+    }
+    if (!AuthorizationHelper.isAuthorized(authentication, ResourceType.AMBARI, null,
+        EnumSet.of(RoleAuthorization.AMBARI_MANAGE_CONFIGURATION))) {
+      throw new WebApplicationException(Response.Status.FORBIDDEN);
+    }
+    if (number < 0 || number > 1000) {
+      throw new WebApplicationException(Response.Status.BAD_REQUEST);
+    }
     Collection<String> keys = persistKeyVal.generateKeys(number);
     String result = StageUtils.jaxbToString(keys);
     log.info("Returning keys {}", result);

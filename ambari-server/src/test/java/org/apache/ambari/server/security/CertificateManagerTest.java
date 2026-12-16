@@ -219,6 +219,34 @@ public class CertificateManagerTest extends EasyMockSupport {
   }
 
   @Test
+  public void testSignAgentCrtRejectsLegacyDefaultPassphrase() throws Exception {
+    Injector injector = getInjector();
+    Map<String, String> configurationMap = new HashMap<>();
+    Configuration configuration = injector.getInstance(Configuration.class);
+    expect(configuration.validateAgentHostnames()).andReturn(true).anyTimes();
+    expect(configuration.getConfigsMap()).andReturn(configurationMap).anyTimes();
+
+    CertificateManager certificateManager = createMockBuilder(CertificateManager.class)
+        .addMockedMethod("runCommand", String.class)
+        .createMock();
+    injector.injectMembers(certificateManager);
+    replayAll();
+
+    for (String serverPassphrase : new String[] {"DEV", "dev", " DeV "}) {
+      configurationMap.put(Configuration.PASSPHRASE.getKey(), serverPassphrase);
+      for (String agentPassphrase : new String[] {"DEV", "dev", " DeV "}) {
+        SignCertResponse response = certificateManager.signAgentCrt(
+            "host1.example.com", "crtContent", agentPassphrase);
+        Assert.assertEquals(SignCertResponse.ERROR_STATUS, response.getResult());
+        Assert.assertEquals("Agent certificate enrollment requires a nonblank, non-default server passphrase",
+            response.getMessage());
+      }
+    }
+
+    verifyAll();
+  }
+
+  @Test
   public void testSignAgentCrtMissingPassphrase() throws Exception {
     Injector injector = getInjector();
 

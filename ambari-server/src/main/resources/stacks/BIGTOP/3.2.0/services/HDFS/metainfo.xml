@@ -396,7 +396,7 @@
               <name>hadoop-${stack_version}-client</name>
             </package>
             <package>
-              <name>libhdfs0</name>
+              <name>libhdfs0-${stack_version}</name>
             </package>
             <package>
               <name>ranger-${stack_version}-hdfs-plugin</name>

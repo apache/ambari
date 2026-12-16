@@ -18,18 +18,26 @@
 
 package org.apache.ambari.server.api.rest;
 
+import java.util.EnumSet;
+
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
 
 import org.apache.ambari.annotations.ApiIgnore;
 import org.apache.ambari.server.KdcServerConnectionVerification;
 import org.apache.ambari.server.StaticallyInject;
+import org.apache.ambari.server.security.authorization.AuthorizationHelper;
+import org.apache.ambari.server.security.authorization.ResourceType;
+import org.apache.ambari.server.security.authorization.RoleAuthorization;
+import org.springframework.security.core.Authentication;
 
 import com.google.inject.Inject;
 
@@ -61,6 +69,7 @@ public class KdcServerReachabilityCheck {
   @Produces(MediaType.TEXT_PLAIN)
   public String plainTextCheck(@Context HttpHeaders headers, @Context UriInfo ui,
                                @PathParam("hosts") String hosts) {
+    verifyKerberosCheckAuthorization();
     String status = UNREACHABLE;
     if(hosts != null) {
       String[] kdcHosts = hosts.split(",");
@@ -87,6 +96,7 @@ public class KdcServerReachabilityCheck {
   @Produces(MediaType.TEXT_XML)
   public String xmlCheck(@Context HttpHeaders headers, @Context UriInfo ui,
       @PathParam("hostname") String kdcServerHostName) {
+    verifyKerberosCheckAuthorization();
     String status = UNREACHABLE;
     if (kdcConnectionChecker.isKdcReachable(kdcServerHostName)) {
       status = REACHABLE;
@@ -103,6 +113,7 @@ public class KdcServerReachabilityCheck {
   @Produces(MediaType.TEXT_HTML)
   public String  htmlCheck(@Context HttpHeaders headers, @Context UriInfo ui,
       @PathParam("hostname") String kdcServerHostName) {
+    verifyKerberosCheckAuthorization();
     String status = UNREACHABLE;
     if (kdcConnectionChecker.isKdcReachable(kdcServerHostName)) {
       status = REACHABLE;
@@ -115,4 +126,14 @@ public class KdcServerReachabilityCheck {
     .toString();
   }
 
+  private void verifyKerberosCheckAuthorization() {
+    Authentication authentication = AuthorizationHelper.getAuthentication();
+    if (authentication == null || !authentication.isAuthenticated()) {
+      throw new WebApplicationException(Response.Status.UNAUTHORIZED);
+    }
+    if (!AuthorizationHelper.isAuthorized(authentication, ResourceType.CLUSTER, null,
+        EnumSet.of(RoleAuthorization.CLUSTER_TOGGLE_KERBEROS))) {
+      throw new WebApplicationException(Response.Status.FORBIDDEN);
+    }
+  }
 }

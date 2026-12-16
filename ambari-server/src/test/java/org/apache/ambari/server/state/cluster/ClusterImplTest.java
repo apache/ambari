@@ -43,6 +43,7 @@ import org.apache.ambari.server.controller.internal.DeleteHostComponentStatusMet
 import org.apache.ambari.server.orm.GuiceJpaInitializer;
 import org.apache.ambari.server.orm.InMemoryDefaultTestModule;
 import org.apache.ambari.server.orm.OrmTestHelper;
+import org.apache.ambari.server.orm.dao.HostVersionDAO;
 import org.apache.ambari.server.orm.entities.RepositoryVersionEntity;
 import org.apache.ambari.server.state.Cluster;
 import org.apache.ambari.server.state.Clusters;
@@ -52,6 +53,7 @@ import org.apache.ambari.server.state.ServiceComponent;
 import org.apache.ambari.server.state.ServiceComponentHost;
 import org.apache.ambari.server.state.StackId;
 import org.apache.ambari.server.state.configgroup.ConfigGroup;
+import org.apache.ambari.server.utils.EventBusSynchronizer;
 import org.apache.commons.collections4.MapUtils;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
@@ -72,6 +74,7 @@ public class ClusterImplTest {
   public static void setUpClass() throws Exception {
     injector = Guice.createInjector(new InMemoryDefaultTestModule());
     injector.getInstance(GuiceJpaInitializer.class);
+    EventBusSynchronizer.synchronizeAmbariEventPublisher(injector);
     clusters = injector.getInstance(Clusters.class);
     ormTestHelper = injector.getInstance(OrmTestHelper.class);
   }
@@ -280,6 +283,7 @@ public class ClusterImplTest {
     StackId stackId = new StackId("HDP-2.1.1");
 
     ormTestHelper.createStack(stackId);
+    ormTestHelper.getOrCreateRepositoryVersion(stackId, "2.1.1-5678");
     clusters.addCluster(clusterName, stackId);
 
     Cluster cluster = clusters.getCluster(clusterName);
@@ -295,10 +299,14 @@ public class ClusterImplTest {
 
     clusters.mapAndPublishHostsToCluster(Sets.newHashSet(hostName1, hostName2), clusterName);
 
+    HostVersionDAO hostVersionDAO = injector.getInstance(HostVersionDAO.class);
+    assertFalse(hostVersionDAO.findByHost(hostToDelete).isEmpty());
+
     // When
     clusters.deleteHost(hostToDelete);
 
     // Then
+    assertTrue(hostVersionDAO.findByHost(hostToDelete).isEmpty());
     assertTrue(clusters.getClustersForHost(hostToDelete).isEmpty());
     assertFalse(clusters.getHostsForCluster(clusterName).containsKey(hostToDelete));
 

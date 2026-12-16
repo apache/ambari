@@ -558,7 +558,14 @@ public class CertificateManager {
     String passphraseSrvr = configs.getConfigsMap().get(Configuration.
         PASSPHRASE.getKey());
 
-    if (StringUtils.isBlank(passphraseSrvr) || passphraseAgent == null ||
+    if (StringUtils.isBlank(passphraseSrvr) || "DEV".equalsIgnoreCase(passphraseSrvr.trim())) {
+      LOG.error("Agent certificate enrollment requires a nonblank, non-default server passphrase");
+      response.setResult(SignCertResponse.ERROR_STATUS);
+      response.setMessage("Agent certificate enrollment requires a nonblank, non-default server passphrase");
+      return response;
+    }
+
+    if (passphraseAgent == null ||
         !MessageDigest.isEqual(
             passphraseSrvr.trim().getBytes(StandardCharsets.UTF_8),
             passphraseAgent.trim().getBytes(StandardCharsets.UTF_8))) {

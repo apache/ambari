@@ -30,7 +30,7 @@ from resource_management.libraries.functions.setup_ranger_plugin_xml import (
 )
 
 
-def setup_ranger_hive(upgrade_type=None):
+def setup_ranger_hive(upgrade_type=None, register_repository=True):
   import params
 
   if params.enable_ranger_hive:
@@ -48,7 +48,7 @@ def setup_ranger_hive(upgrade_type=None):
         "Hive: Setup ranger: command retry not enabled thus skipping if ranger admin is down !"
       )
 
-    if params.xa_audit_hdfs_is_enabled:
+    if register_repository and params.xa_audit_hdfs_is_enabled:
       params.HdfsResource(
         "/ranger/audit",
         type="directory",
@@ -118,12 +118,13 @@ def setup_ranger_hive(upgrade_type=None):
       is_security_enabled=params.security_enabled,
       is_stack_supports_ranger_kerberos=params.stack_supports_ranger_kerberos,
       component_user_principal=params.hive_principal
-      if params.security_enabled
+      if params.security_enabled and register_repository
       else None,
       component_user_keytab=params.hive_server2_keytab
-      if params.security_enabled
+      if params.security_enabled and register_repository
       else None,
       plugin_home=params.ranger_plugin_home,
+      register_repository=register_repository,
     )
   else:
     Logger.info("Ranger Hive plugin is not enabled")

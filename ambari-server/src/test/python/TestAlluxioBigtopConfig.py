@@ -516,7 +516,7 @@ class TestAlluxioVersionContract(unittest.TestCase):
       },
       "3.4.0": {
         "redhat8,redhat9,openeuler22": ["alluxio_${stack_version}"],
-        "ubuntu22": ["alluxio"],
+        "ubuntu22": ["alluxio-${stack_version}"],
       },
     }
     for stack_version, root in roots.items():

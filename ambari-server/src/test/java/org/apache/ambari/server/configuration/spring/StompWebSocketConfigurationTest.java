@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.HashMap;
+import java.util.Map;
 
 import jakarta.servlet.ServletContext;
 
@@ -136,7 +137,12 @@ public class StompWebSocketConfigurationTest {
       for (Parameter parameter : method.getParameters()) {
         Header header = parameter.getAnnotation(Header.class);
         if (header != null) {
-          assertEquals(SimpMessageHeaderAccessor.SESSION_ID_HEADER, header.value());
+          assertFalse("Header values must be explicitly declared", header.value().isEmpty());
+          if (Map.class.isAssignableFrom(parameter.getType())) {
+            assertEquals(SimpMessageHeaderAccessor.SESSION_ATTRIBUTES, header.value());
+          } else {
+            assertEquals(SimpMessageHeaderAccessor.SESSION_ID_HEADER, header.value());
+          }
         }
       }
     }

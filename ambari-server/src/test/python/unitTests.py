@@ -27,7 +27,6 @@ from queue import Empty
 from random import shuffle
 import fnmatch
 import tempfile
-import shutil
 import signal
 import time
 
@@ -42,10 +41,6 @@ SERVICE_EXCLUDE = ["configs"]
 TEST_MASK = "[Tt]est*.py"
 CUSTOM_TEST_MASK = "_[Tt]est*.py"
 
-oldtmpdirpath = tempfile.gettempdir()
-newtmpdirpath = os.path.join(oldtmpdirpath, "ambari-test")
-if __name__ == "__main__":
-  tempfile.tempdir = newtmpdirpath
 TEST_TIMEOUT_SECONDS = int(os.environ.get("AMBARI_TEST_TIMEOUT_SECONDS", "300"))
 TEST_PROCESS_TIMEOUT_SECONDS = int(
   os.environ.get("AMBARI_TEST_PROCESS_TIMEOUT_SECONDS", "900")
@@ -372,9 +367,16 @@ def get_base_test_directories(ambari_common_folder, server_test_folder):
 
 
 def main():
-  if not os.path.exists(newtmpdirpath):
-    os.makedirs(newtmpdirpath)
+  previous_tempdir = tempfile.tempdir
+  with tempfile.TemporaryDirectory(prefix="ambari-test-") as temporary_directory:
+    tempfile.tempdir = temporary_directory
+    try:
+      return run_tests()
+    finally:
+      tempfile.tempdir = previous_tempdir
 
+
+def run_tests():
   if (
     len(sys.argv) > 1 and sys.argv[1] == "true"
   ):  # handle custom_tests for backward-compatibility
@@ -577,14 +579,6 @@ def main():
   sys.stderr.write(f"Total run:{test_runs}\n")
   sys.stderr.write(f"Total errors:{len(test_errors)}\n")
   sys.stderr.write(f"Total failures:{len(test_failures)}\n")
-
-  try:
-    shutil.rmtree(newtmpdirpath)
-  except:
-    # Swallow the errors, nothing to do if the dir is being held by a dangling process
-    pass
-  tempfile.tempdir = oldtmpdirpath
-  tempfile.oldtmpdirpath = None
 
   if not has_failures:
     sys.stderr.write("OK\n")

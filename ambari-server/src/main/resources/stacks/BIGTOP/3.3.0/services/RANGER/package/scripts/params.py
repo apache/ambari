@@ -168,6 +168,7 @@ if upgrade_direction == Direction.DOWNGRADE and not check_stack_feature(
   stack_supports_usersync_non_root = False
 
 java_home = config["ambariLevelParams"]["java_home"]
+java_version = int(config["ambariLevelParams"]["java_version"])
 ambari_java_home = config["ambariLevelParams"]["ambari_java_home"]
 ambari_java_exec = format("{ambari_java_home}/bin/java")
 unix_user = config["configurations"]["ranger-env"]["ranger_user"]
@@ -750,10 +751,18 @@ keyadmin_user_password = config["configurations"]["ranger-env"][
 upstream_bootstrap_keyadmin_password = "keyadmin"
 
 # atlas admin user password
+ranger_tagsync_atlasrest_enabled = strict_bool(
+  default("/configurations/ranger-tagsync-site/ranger.tagsync.source.atlasrest", False),
+  "ranger-tagsync-site/ranger.tagsync.source.atlasrest",
+)
 atlas_admin_password = default(
   "/configurations/atlas-env/atlas.admin.password", None
 )
-if is_ranger_tagsync_host and stack_supports_ranger_tagsync_ssl_xml_support:
+if (
+  is_ranger_tagsync_host
+  and stack_supports_ranger_tagsync_ssl_xml_support
+  and ranger_tagsync_atlasrest_enabled
+):
   atlas_admin_password = require_nonempty_secret(
     atlas_admin_password, "atlas-env/atlas.admin.password"
   )

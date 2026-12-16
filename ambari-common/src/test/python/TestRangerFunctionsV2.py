@@ -26,6 +26,7 @@ from resource_management.libraries.functions.ranger_functions_v2 import (
   RangeradminV2,
 )
 from resource_management.core.logger import Logger
+from resource_management.libraries.functions.ranger_functions import Rangeradmin
 
 
 class TestRangerFunctionsV2(unittest.TestCase):
@@ -113,6 +114,30 @@ class TestRangerFunctionsV2(unittest.TestCase):
     self.assertEqual(
       ["true"], parse_qs(urlsplit(requested_url).query)["forceRename"]
     )
+
+  def test_legacy_admin_creation_decodes_bytes_and_checks_user_identity(self):
+    client = Rangeradmin(url="https://ranger.example", skip_if_rangeradmin_down=False)
+    for value, expected in (
+      ({"id": 17, "name": "ambari"}, 200),
+      ({"id": 17, "name": "foreign"}, None),
+      ({"id": True, "name": "ambari"}, None),
+      ({"name": "ambari"}, None),
+      ([], None),
+      (None, None),
+    ):
+      search = MagicMock()
+      search.getcode.return_value = 200
+      search.read.return_value = b'{"vXUsers":[]}'
+      created = MagicMock()
+      created.getcode.return_value = 200
+      created.read.return_value = json.dumps(value).encode()
+      with self.subTest(value=value), patch(
+        "resource_management.libraries.functions.ranger_functions.openurl",
+        side_effect=[search, created],
+      ):
+        self.assertEqual(
+          expected, client.create_ambari_admin_user("ambari", "fixture", "admin:fixture")
+        )
 
 
 if __name__ == "__main__":
