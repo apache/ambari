@@ -1107,6 +1107,80 @@ describe("Step 7 Theme fallback", () => {
   });
 });
 
+describe("Step 7 projected checkpoint restore", () => {
+  const savedEditSteps = (): WizardStepsFixture => {
+    const steps = createWizardSteps();
+    // projectAddServiceValues drops configs, stackLevelConfigs and themes from the checkpoint.
+    steps.CONFIGURATION = {
+      data: {
+        configProperties: {
+          HDFS: {
+            "hdfs-site": {
+              errors: 0,
+              properties: {
+                "existing.property": {
+                  propertyName: "existing.property",
+                  propertyDisplayname: "Existing property",
+                  propertyAttributes: { type: "string" },
+                  previousValue: "cluster-current",
+                  value: "saved-user-edit",
+                  final: "false",
+                  type: "hdfs-site",
+                  serviceName: "HDFS",
+                  isEditable: true,
+                },
+              },
+            },
+          },
+        },
+        navigation: { selectedTab: "allConfigurations" },
+      },
+    };
+    return steps;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.useEnhancedConfigsArgs.length = 0;
+    mocks.flushStateToDb.mockResolvedValue(undefined);
+    mocks.getConfigValues.mockResolvedValue(existingClusterValues);
+    mocks.getConfigsByTags.mockResolvedValue({ items: [] });
+    mocks.getRecommendations.mockResolvedValue({});
+    mocks.getStackConfigurations.mockResolvedValue(stackConfigurations);
+    mocks.getStackLevelConfigurations.mockResolvedValue({ configurations: [] });
+    mocks.getStackThemes.mockResolvedValue(themedServicesResponse(["HDFS"]));
+    mocks.loadConfigTags.mockResolvedValue({ Clusters: { desired_configs: {} } });
+  });
+
+  afterEach(cleanup);
+
+  it("keeps a saved edit when the catalogs reload after the checkpoint is restored", async () => {
+    renderStep("addService", savedEditSteps());
+
+    // Let the parallel catalog, theme and current-value loads settle before the rebuild is inspected.
+    await waitFor(() => expect(mocks.getStackThemes).toHaveBeenCalled());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const next = screen.getByRole("button", { name: "Next" });
+    await waitFor(() => expect(next.hasAttribute("disabled")).toBe(false));
+    mocks.dispatch.mockClear();
+    fireEvent.click(next);
+
+    await waitFor(() =>
+      expect(mocks.flushStateToDb).toHaveBeenCalledWith("jump", 5)
+    );
+    const storedConfiguration = mocks.dispatch.mock.calls
+      .map(([action]) => action)
+      .filter((action) => action.type === "STORE INFORMATION")
+      .at(-1)?.payload;
+    expect(findStoredProperty(storedConfiguration)?.value).toBe(
+      "saved-user-edit",
+    );
+  });
+});
+
 describe("addAlertNotificationProperties", () => {
   it("marks every visible MISC > Notifications field as optional by default", () => {
     const result = addAlertNotificationProperties("clusterCreation", {});
