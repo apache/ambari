@@ -492,6 +492,11 @@ class CustomServiceOrchestrator(object):
       if forced_command_name is not None:  # If not supplied as an argument
         command_name = forced_command_name
 
+      if command_name == "START":
+        from ambari_agent.JavaInventory import validate_selection
+
+        validate_selection(command)
+
       if command_name and command_name == self.CUSTOM_ACTION_COMMAND:
         base_dir = self.file_cache.get_custom_actions_base_dir(command)
         script_tuple = (os.path.join(base_dir, "scripts", script), base_dir)

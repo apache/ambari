@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+
+"""
+Licensed to the Apache Software Foundation (ASF) under one
+or more contributor license agreements.  See the NOTICE file
+distributed with this work for additional information
+regarding copyright ownership.  The ASF licenses this file
+to you under the Apache License, Version 2.0 (the
+"License"); you may not use this file except in compliance
+with the License.  You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+"""
+
+
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+
+from ambari_agent.JavaInventory import installed_jdks, validate_selection
+
+
+class TestJavaInventory(TestCase):
+  def setUp(self):
+    temp = TemporaryDirectory()
+    self.addCleanup(temp.cleanup)
+    self.root = Path(temp.name)
+    self.home = self.root / "jdk-11"
+    (self.home / "bin").mkdir(parents=True)
+    self.java = self.home / "bin/java"
+    self.java.touch(mode=0o755)
+    self.release = self.home / "release"
+    self.release.write_text('JAVA_VERSION="11.0.21"')
+    self.entry = {"home": str(self.home), "version": 11}
+
+  def check_selection(self, overrides):
+    validate_selection({
+      "role": "WORKER", "serviceName": "EXAMPLE",
+      "configurations": {"cluster-env": {"java_home_overrides": json.dumps(overrides)}},
+      "ambariLevelParams": {"java_home": str(self.home), "java_version": "11"},
+    })
+
+  def test_inventory(self):
+    self.assertEqual({str(self.home): 11}, installed_jdks([self.root]))
+    self.release.write_text('JAVA_VERSION="1.8.0_392"')
+    self.assertEqual({str(self.home): 8}, installed_jdks([self.root]))
+    self.release.write_text('JAVA_VERSION="unknown"')
+    self.assertEqual({}, installed_jdks([self.root]))
+
+  def test_component_and_unrelated_service(self):
+    self.check_selection({"example": {}, "worker": self.entry})
+    self.check_selection({"other": {}})
+    self.check_selection({"example": self.entry})
+    with self.assertRaises(ValueError):
+      self.check_selection({"worker": {}, "example": self.entry})
+
+  def test_recheck_at_start(self):
+    with self.assertRaises(ValueError):
+      self.check_selection({"example": dict(self.entry, version=17)})
+    self.java.unlink()
+    with self.assertRaises(ValueError):
+      self.check_selection({"example": self.entry})

@@ -17,12 +17,24 @@
  */
 package org.apache.ambari.server.agent;
 
+import java.util.Map;
+
 import com.google.gson.annotations.SerializedName;
 
 /**
  * Agent environment data.
  */
 public class AgentEnv {
+  private Map<String, Integer> installedJdks;
+
+  public Map<String, Integer> getInstalledJdks() {
+    return installedJdks;
+  }
+
+  public void setInstalledJdks(Map<String, Integer> installedJdks) {
+    this.installedJdks = installedJdks;
+  }
+
   private String[] resourceProtocols = new String[0];
 
   public String[] getResourceProtocols() {
