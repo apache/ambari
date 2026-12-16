@@ -20,25 +20,35 @@ package org.apache.ambari.server.bootstrap;
 
 import static org.mockito.Matchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.net.ServerSocket;
 import java.util.ArrayList;
+import java.util.List;
 
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.client.WebTarget;
+import jakarta.ws.rs.container.ContainerRequestFilter;
+import jakarta.ws.rs.container.ContainerResponseFilter;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 
 import org.apache.ambari.server.api.rest.BootStrapResource;
 import org.apache.ambari.server.bootstrap.BSResponse.BSRunStat;
 import org.apache.ambari.server.bootstrap.BootStrapStatus.BSStat;
+import org.apache.ambari.server.security.TestAuthenticationFactory;
 import org.glassfish.jersey.server.ResourceConfig;
 import org.glassfish.jersey.test.DeploymentContext;
 import org.glassfish.jersey.test.JerseyTest;
 import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.inject.AbstractModule;
@@ -56,11 +66,19 @@ public class BootStrapResourceTest extends JerseyTest {
   private static final Logger LOG = LoggerFactory.getLogger(BootStrapResourceTest.class);
   Injector injector;
   BootStrapImpl bsImpl;
+  private BootStrapImpl previousBsImpl;
+  private volatile Authentication authentication;
 
   @Override
   protected ResourceConfig configure() {
     ResourceConfig config = new ResourceConfig();
     config.packages(PACKAGE_NAME);
+    // Install the test principal on Jersey's request thread.
+    config.register((ContainerRequestFilter) request -> {
+      SecurityContextHolder.clearContext();
+      SecurityContextHolder.getContext().setAuthentication(authentication);
+    });
+    config.register((ContainerResponseFilter) (request, response) -> SecurityContextHolder.clearContext());
     DeploymentContext.builder(config).build();
     return config;
   }
@@ -68,7 +86,7 @@ public class BootStrapResourceTest extends JerseyTest {
   public class MockModule extends AbstractModule {
     @Override
     protected void configure() {
-      BootStrapImpl bsImpl = mock(BootStrapImpl.class);
+      bsImpl = mock(BootStrapImpl.class);
       when(bsImpl.getStatus(0)).thenReturn(generateDummyBSStatus());
       when(bsImpl.runBootStrap(any(SshHostInfo.class))).thenReturn(generateBSResponse());
       bind(BootStrapImpl.class).toInstance(bsImpl);
@@ -78,8 +96,23 @@ public class BootStrapResourceTest extends JerseyTest {
 
   @Override
   public void setUp() throws Exception {
+    Field field = BootStrapResource.class.getDeclaredField("bsImpl");
+    field.setAccessible(true);
+    previousBsImpl = (BootStrapImpl) field.get(null);
+    authenticate(TestAuthenticationFactory.createAdministrator());
     super.setUp();
     injector = Guice.createInjector(new MockModule());
+  }
+
+  @Override
+  public void tearDown() throws Exception {
+    try {
+      super.tearDown();
+    } finally {
+      BootStrapResource.init(previousBsImpl);
+      authentication = null;
+      SecurityContextHolder.clearContext();
+    }
   }
 
   protected int getPort(int defaultPort) {
@@ -134,5 +167,72 @@ public class BootStrapResourceTest extends JerseyTest {
     JsonNode object = webTarget.request(MediaType.APPLICATION_JSON)
             .post(Entity.json(createDummySshInfo()), JsonNode.class);
     Assert.assertEquals("OK", object.get("status").asText());
+  }
+
+  @Test
+  public void bootStrapHostsGet() {
+    when(bsImpl.getHostInfo(null)).thenReturn(List.of(createHostStatus()));
+    JsonNode hosts = target("/bootstrap/hosts").request(MediaType.APPLICATION_JSON).get(JsonNode.class);
+    Assert.assertEquals("host1", hosts.get(0).get("hostName").asText());
+    verify(bsImpl).getHostInfo(null);
+  }
+
+  @Test
+  public void bootStrapHostsPost() {
+    SshHostInfo info = createDummySshInfo();
+    when(bsImpl.getHostInfo(info.getHosts())).thenReturn(List.of(createHostStatus()));
+    JsonNode hosts = target("/bootstrap/hosts").request(MediaType.APPLICATION_JSON)
+        .post(Entity.json(info), JsonNode.class);
+    Assert.assertEquals("host1", hosts.get(0).get("hostName").asText());
+    verify(bsImpl).getHostInfo(info.getHosts());
+  }
+
+  @Test
+  public void unauthenticatedRequestsAreRejected() {
+    authenticate(null);
+    assertAllEndpointsRejected(Response.Status.UNAUTHORIZED);
+  }
+
+  @Test
+  public void unauthenticatedAdministratorIsRejected() {
+    Authentication administrator = TestAuthenticationFactory.createAdministrator();
+    administrator.setAuthenticated(false);
+    authenticate(administrator);
+    assertAllEndpointsRejected(Response.Status.UNAUTHORIZED);
+  }
+
+  @Test
+  public void clusterUserRequestsAreRejected() {
+    authenticate(TestAuthenticationFactory.createClusterUser());
+    assertAllEndpointsRejected(Response.Status.FORBIDDEN);
+  }
+
+  private void authenticate(Authentication principal) {
+    authentication = principal;
+    SecurityContextHolder.getContext().setAuthentication(principal);
+  }
+
+  private void assertAllEndpointsRejected(Response.Status expected) {
+    try (Response response = target("/bootstrap").request(MediaType.APPLICATION_JSON)
+        .post(Entity.json(createDummySshInfo()))) {
+      Assert.assertEquals(expected.getStatusCode(), response.getStatus());
+    }
+    try (Response response = target("/bootstrap/0").request(MediaType.APPLICATION_JSON).get()) {
+      Assert.assertEquals(expected.getStatusCode(), response.getStatus());
+    }
+    try (Response response = target("/bootstrap/hosts").request(MediaType.APPLICATION_JSON).get()) {
+      Assert.assertEquals(expected.getStatusCode(), response.getStatus());
+    }
+    try (Response response = target("/bootstrap/hosts").request(MediaType.APPLICATION_JSON)
+        .post(Entity.json(createDummySshInfo()))) {
+      Assert.assertEquals(expected.getStatusCode(), response.getStatus());
+    }
+    verifyNoInteractions(bsImpl);
+  }
+
+  private BSHostStatus createHostStatus() {
+    BSHostStatus status = new BSHostStatus();
+    status.setHostName("host1");
+    return status;
   }
 }

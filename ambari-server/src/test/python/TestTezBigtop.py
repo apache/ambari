@@ -65,7 +65,7 @@ TEZ_CLIENT = load_module(
 TEZ_SERVICE_CHECK = load_module(
   "bigtop_tez_service_check",
   SCRIPTS / "service_check.py",
-  {"tez_utils": TEZ_UTILS},
+  {"tez_utils": TEZ_UTILS, "tez": TEZ_CONFIG},
 )
 
 
@@ -189,6 +189,11 @@ class TestTezConfiguration(unittest.TestCase):
 
 
 class TestTezServiceCheck(unittest.TestCase):
+  def setUp(self):
+    patcher = patch.object(TEZ_SERVICE_CHECK, "tez")
+    self.configure_tez = patcher.start()
+    self.addCleanup(patcher.stop)
+
   @staticmethod
   def _params(security_enabled=False):
     return params_module(
@@ -228,6 +233,17 @@ class TestTezServiceCheck(unittest.TestCase):
       patch.object(TEZ_SERVICE_CHECK, "Execute") as execute:
       service_check.service_check(MagicMock())
 
+    self.configure_tez.assert_called_once_with(None)
+    self.assertEqual(
+      call(
+        "/tmp/ambari-tez-service-check-unique-check",
+        action="create_on_execute",
+        type="directory",
+        owner="ambari-qa",
+        mode=0o700,
+      ),
+      params.HdfsResource.call_args_list[0],
+    )
     run_command = execute.call_args_list[0]
     self.assertEqual(
       ("/usr/bin/hadoop", "--config", "/etc/hadoop/conf"),
@@ -369,6 +385,19 @@ class TestTezServiceCheck(unittest.TestCase):
     self.assertEqual("delete", file_resource.call_args_list[-1].kwargs["action"])
     warning.assert_called_once()
     self.assertIn("cleanup unavailable", warning.call_args.args[0])
+
+  def test_configuration_failure_does_not_stage_or_submit_a_job(self):
+    params = self._params()
+    self.configure_tez.side_effect = Fail("configuration failed")
+    service_check = object.__new__(TEZ_SERVICE_CHECK.TezServiceCheckLinux)
+    with patch.dict(sys.modules, {"params": params}), \
+      patch.object(TEZ_SERVICE_CHECK, "File") as file_resource, \
+      patch.object(TEZ_SERVICE_CHECK, "Execute") as execute:
+      with self.assertRaisesRegex(Fail, "configuration failed"):
+        service_check.service_check(MagicMock())
+    params.HdfsResource.assert_not_called()
+    file_resource.assert_not_called()
+    execute.assert_not_called()
 
 
 class TestTezAdvisorAndMetadata(unittest.TestCase):

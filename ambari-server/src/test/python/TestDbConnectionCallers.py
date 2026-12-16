@@ -186,6 +186,8 @@ class TestDbConnectionCallers(TestCase):
     ), patch.object(
       RANGER_KMS, "copy_jdbc_connector"
     ), patch.object(
+      RANGER_KMS, "prepare_tomcat_runtime"
+    ), patch.object(
       RANGER_KMS, "format", side_effect=formatter(params)
     ), patch.object(
       RANGER_KMS, "verify_db_connection", side_effect=failure

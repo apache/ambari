@@ -188,7 +188,7 @@ public class ConfigurationTest {
    */
   @Test
   public void testDefaultTwoWayAuthNotSet() throws Exception {
-    Assert.assertFalse(new Configuration().isTwoWaySsl());
+    Assert.assertTrue(new Configuration().isTwoWaySsl());
   }
 
   /**

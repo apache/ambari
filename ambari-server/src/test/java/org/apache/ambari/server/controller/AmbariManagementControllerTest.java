@@ -34,6 +34,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.io.StringReader;
+import java.lang.reflect.Field;
 import java.lang.reflect.Type;
 import java.text.MessageFormat;
 import java.util.ArrayList;
@@ -1363,6 +1364,76 @@ public class AmbariManagementControllerTest {
     String host1 = getUniqueName();
     String host2 = getUniqueName();
     createServiceComponentHostSimple(cluster1, host1, host2);
+  }
+
+  @Test
+  public void testCreatedHostComponentIsNotRestartRequired() throws Exception {
+    String cluster1 = getUniqueName();
+    String host1 = getUniqueName();
+    Cluster cluster = createHdfsClusterWithSavedConfigs(cluster1, host1);
+
+    createServiceComponentHost(cluster1, "HDFS", "NAMENODE", host1, null);
+
+    assertFalse(cluster.getService("HDFS").getServiceComponent("NAMENODE")
+        .getServiceComponentHost(host1).isRestartRequired());
+  }
+
+  @Test
+  public void testExistingHostComponentStaysRestartRequiredWhenAnotherIsCreated() throws Exception {
+    String cluster1 = getUniqueName();
+    String host1 = getUniqueName();
+    Cluster cluster = createHdfsClusterWithSavedConfigs(cluster1, host1);
+    createServiceComponent(cluster1, "HDFS", "DATANODE", State.INIT);
+    createServiceComponentHost(cluster1, "HDFS", "NAMENODE", host1, null);
+    Service hdfs = cluster.getService("HDFS");
+    hdfs.getServiceComponent("NAMENODE").getServiceComponentHost(host1).setRestartRequired(true);
+
+    createServiceComponentHost(cluster1, "HDFS", "DATANODE", host1, null);
+
+    assertTrue(hdfs.getServiceComponent("NAMENODE").getServiceComponentHost(host1).isRestartRequired());
+    assertFalse(hdfs.getServiceComponent("DATANODE").getServiceComponentHost(host1).isRestartRequired());
+  }
+
+  @Test
+  public void testHostComponentIsNotPersistedWhenAgentConfigsCannotBePushed() throws Exception {
+    String cluster1 = getUniqueName();
+    String host1 = getUniqueName();
+    Cluster cluster = createHdfsClusterWithSavedConfigs(cluster1, host1);
+
+    ConfigHelper failingConfigHelper = EasyMock.createNiceMock(ConfigHelper.class);
+    failingConfigHelper.updateAgentConfigs(EasyMock.anyObject(Cluster.class), EasyMock.anyObject(List.class));
+    EasyMock.expectLastCall().andThrow(new AmbariException("config push failed"));
+    EasyMock.replay(failingConfigHelper);
+
+    Field configHelperField = AmbariManagementControllerImpl.class.getDeclaredField("configHelper");
+    configHelperField.setAccessible(true);
+    Object originalConfigHelper = configHelperField.get(controller);
+    configHelperField.set(controller, failingConfigHelper);
+    try {
+      createServiceComponentHost(cluster1, "HDFS", "NAMENODE", host1, null);
+      fail("A failed config push must fail the request");
+    } catch (AmbariException expected) {
+      // expected
+    } finally {
+      configHelperField.set(controller, originalConfigHelper);
+    }
+    assertTrue(cluster.getServiceComponentHosts(host1).isEmpty());
+
+    // The request can be retried.
+    createServiceComponentHost(cluster1, "HDFS", "NAMENODE", host1, null);
+    assertEquals(1, cluster.getServiceComponentHosts(host1).size());
+  }
+
+  private Cluster createHdfsClusterWithSavedConfigs(String clusterName, String hostName) throws Exception {
+    Cluster cluster = setupClusterWithHosts(clusterName, "HDP-2.0.7", Lists.newArrayList(hostName), "centos6");
+    createService(clusterName, "HDFS", repositoryVersion207, null);
+    createServiceComponent(clusterName, "HDFS", "NAMENODE", State.INIT);
+
+    ClusterRequest request = new ClusterRequest(cluster.getClusterId(), clusterName, null, null);
+    request.setDesiredConfig(Collections.singletonList(new ConfigurationRequest(clusterName, "hdfs-site",
+        "version1", Collections.singletonMap("dfs.replication", "3"), null)));
+    controller.updateClusters(Collections.singleton(request), null);
+    return cluster;
   }
 
   private void createServiceComponentHostSimple(String clusterName, String host1,
@@ -3622,7 +3693,7 @@ public class AmbariManagementControllerTest {
       new HashSet<>();
     ServiceComponentRequest req1, req2, req3;
 
-    // confirm an UNKOWN doesn't fail
+    // confirm an UNKNOWN doesn't fail
     req1 = new ServiceComponentRequest(cluster1, serviceName1,
         sc3.getName(), State.INSTALLED.toString());
     reqs.add(req1);
@@ -3718,7 +3789,7 @@ public class AmbariManagementControllerTest {
 
     // FIXME verify stages content - execution commands, etc
 
-    // maually set live state
+    // manually set live state
     sch1.setState(State.INSTALLED);
     sch2.setState(State.INSTALLED);
     sch3.setState(State.INSTALLED);
@@ -7835,7 +7906,7 @@ public class AmbariManagementControllerTest {
     sch2.setState(State.UNKNOWN);
     sch3.setState(State.INSTALLED);
 
-    // an UNKOWN failure will throw an exception
+    // an UNKNOWN failure will throw an exception
     ServiceRequest req = new ServiceRequest(cluster1, serviceName1, repositoryVersion02.getId(),
         State.INSTALLED.toString());
     ServiceResourceProviderTest.updateServices(controller, Collections.singleton(req), Collections.emptyMap(), true, false);
@@ -10186,7 +10257,7 @@ public class AmbariManagementControllerTest {
     assertEquals(v3.getProperties().get("test.password"), "brandNewPassword");
     assertFalse(v4.getProperties().containsKey("test.password"));
 
-    // check if we have masked secret in responce
+    // check if we have masked secret in response
     final ConfigurationRequest configRequest = new ConfigurationRequest(cluster1, "hdfs-site", null, null, null);
     configRequest.setIncludeProperties(true);
     Set<ConfigurationResponse> requestedConfigs = controller.getConfigurations(new HashSet<ConfigurationRequest>() {{

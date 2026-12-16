@@ -17,10 +17,17 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import ast
 import json
 from pathlib import Path
+import re
+import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import MagicMock, patch
 import xml.etree.ElementTree as ET
+
+from resource_management.core.exceptions import Fail
 
 
 HIVE = (
@@ -45,6 +52,59 @@ def properties(path):
 
 
 class TestHiveConfigurationContract(unittest.TestCase):
+  def test_hive_and_hcatalog_clients_configure_ranger_after_site_files(self):
+    for filename, class_name in (
+      ("hive_client.py", "HiveClient"), ("hcat_client.py", "HCatClient")
+    ):
+      source = ast.parse((HIVE / "package/scripts" / filename).read_text())
+      client = next(node for node in source.body if isinstance(node, ast.ClassDef) and node.name == class_name)
+      configure = next(node for node in client.body if isinstance(node, ast.FunctionDef) and node.name == "configure")
+      for ranger_failure in (False, True):
+        events = []
+
+        def configure_ranger(register_repository=True):
+          self.assertFalse(register_repository)
+          events.append("ranger")
+          if ranger_failure:
+            raise Fail("Ranger configuration unavailable")
+
+        namespace = {
+          "hive": lambda **options: events.append("client"),
+          "hcat": lambda: events.append("client"),
+          "setup_ranger_hive": configure_ranger,
+        }
+        exec(compile(ast.Module(body=[configure], type_ignores=[]), filename, "exec"), namespace)
+        with self.subTest(client=class_name, ranger_failure=ranger_failure), \
+          patch.dict(sys.modules, {"params": SimpleNamespace()}):
+          if ranger_failure:
+            with self.assertRaises(Fail):
+              namespace["configure"](object(), MagicMock())
+          else:
+            namespace["configure"](object(), MagicMock())
+          self.assertEqual(["client", "ranger"], events)
+
+  def zookeeper_service_user(self, principal, kerberos_enabled):
+    path = HIVE / "package/scripts/params.py"
+    tree = ast.parse(path.read_text())
+    function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "zookeeper_service_user")
+    context = {"re": re, "Fail": Fail}
+    exec(compile(ast.Module(body=[function], type_ignores=[]), str(path), "exec"), context)
+    return context["zookeeper_service_user"](principal, kerberos_enabled)
+
+  def test_disabled_kerberos_accepts_cleared_zookeeper_principal(self):
+    for principal in ("", None, "zookeeper/_HOST@EXAMPLE.COM"):
+      with self.subTest(principal=principal):
+        self.assertEqual("zookeeper", self.zookeeper_service_user(principal, False))
+
+  def test_enabled_kerberos_preserves_valid_custom_service_name(self):
+    self.assertEqual("custom-zk", self.zookeeper_service_user("custom-zk/_HOST@EXAMPLE.COM", True))
+
+  def test_enabled_kerberos_rejects_empty_and_unsafe_service_names(self):
+    for principal in ("", None, "/host@REALM", "zk;command/host@REALM", "zk user/host@REALM"):
+      with self.subTest(principal=principal):
+        with self.assertRaises(Fail):
+          self.zookeeper_service_user(principal, True)
+
   def test_hive_and_webhcat_env_are_jdk17_safe_and_shell_quoted(self):
     hive_env = properties(HIVE / "configuration/hive-env.xml")
     content = hive_env["content"]

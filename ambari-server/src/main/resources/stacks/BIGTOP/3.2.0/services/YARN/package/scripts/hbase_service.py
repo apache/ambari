@@ -290,7 +290,7 @@ def _copy_matching_files(pattern, destination):
       continue
     source_identity = _regular_file_identity(source, "BIGTOP package file")
     Execute(
-      ("cp", "--", source, destination),
+      ("cp", "--remove-destination", "--", source, destination),
       user="root",
       timeout=60,
       timeout_kill_strategy=TerminateStrategy.KILL_PROCESS_GROUP,

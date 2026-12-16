@@ -21,6 +21,7 @@ limitations under the License.
 from contextlib import nullcontext
 import ipaddress
 import re
+from urllib.parse import urlencode
 
 from resource_management.core.exceptions import Fail
 from resource_management.core.resources.system import Execute
@@ -129,10 +130,16 @@ class KmsServiceCheck(Script):
       ]
       if params.security_enabled:
         command.extend(("--negotiate", "--user", ":"))
+      url = kms_service_url(params.url_scheme, params.current_host, params.kms_port)
+      if not params.security_enabled:
+        username = getattr(params, "repo_config_username", None)
+        if not isinstance(username, str) or not username.strip():
+          raise Fail("Nonsecure Ranger KMS service check requires a repository username")
+        url = f"{url}?{urlencode({'user.name': username})}"
       command.extend(
         (
           "--url",
-          kms_service_url(params.url_scheme, params.current_host, params.kms_port),
+          url,
         )
       )
       execute_options = {}

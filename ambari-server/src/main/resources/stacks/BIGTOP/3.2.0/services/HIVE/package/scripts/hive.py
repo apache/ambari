@@ -56,6 +56,18 @@ from resource_management.libraries.functions.private_kerberos_cache import (
 )
 
 
+def normalize_hive_hook_properties(properties):
+  normalized = dict(properties)
+  for key in ("hive.exec.pre.hooks", "hive.exec.post.hooks", "hive.exec.failure.hooks"):
+    if key in normalized:
+      normalized[key] = ",".join(
+        hook.strip()
+        for hook in str(normalized[key] or "").split(",")
+        if hook.strip()
+      )
+  return normalized
+
+
 def hive(name=None):
   import params
 
@@ -64,7 +76,7 @@ def hive(name=None):
   fill_conf_dir(params.hive_conf_dir)
 
   params.hive_site_config = update_credential_provider_path(
-    params.hive_site_config,
+    normalize_hive_hook_properties(params.hive_site_config),
     "hive-site",
     os.path.join(params.hive_conf_dir, "hive-site.jceks"),
     params.hive_user,

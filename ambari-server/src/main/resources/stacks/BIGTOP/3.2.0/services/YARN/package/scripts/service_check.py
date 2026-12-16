@@ -82,7 +82,10 @@ class ServiceCheckDefault(ServiceCheck):
       "--queue",
       params.service_check_queue_name,
     )
-    command_environment = {"PATH": params.execute_path}
+    command_environment = {
+      "PATH": params.execute_path,
+      "HADOOP_LIBEXEC_DIR": params.hadoop_libexec_dir,
+    }
     if params.security_enabled:
       with PrivateKerberosCache(
         smokeuser,

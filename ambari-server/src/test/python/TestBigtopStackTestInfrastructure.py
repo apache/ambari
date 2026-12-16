@@ -18,6 +18,9 @@ limitations under the License.
 """
 
 import json
+import os
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from unittest import TestCase
@@ -25,6 +28,7 @@ from unittest.mock import patch
 
 from resource_management.libraries.script.script import Script
 from stacks.utils.RMFTestCase import RMFTestCase
+import unitTests
 from unitTests import discover_tests, get_base_test_directories, get_stack_name
 
 
@@ -95,3 +99,67 @@ class TestBigtopStackTestInfrastructure(TestCase):
       temporary_directory.name == "ambari-test"
       and temporary_directory.parent.name == "ambari-test"
     )
+
+  def test_runner_restores_temporary_directory_after_an_exception(self):
+    previous_tempdir = tempfile.tempdir
+    directories = []
+
+    def fail():
+      directories.append(Path(tempfile.gettempdir()))
+      raise RuntimeError("test discovery failed")
+
+    with patch.object(unitTests, "run_tests", side_effect=fail):
+      with self.assertRaisesRegex(RuntimeError, "test discovery failed"):
+        unitTests.main()
+
+    self.assertEqual(previous_tempdir, tempfile.tempdir)
+    self.assertEqual(1, len(directories))
+    self.assertFalse(directories[0].exists())
+
+  def test_concurrent_runners_do_not_remove_each_others_temporary_files(self):
+    script = """
+import sys
+from pathlib import Path
+import tempfile
+sys.path.insert(0, sys.argv[1])
+import unitTests
+
+def probe():
+    directory = Path(tempfile.gettempdir())
+    print(str(directory), flush=True)
+    if sys.argv[2] == 'wait':
+        sys.stdin.readline()
+    (directory / 'probe').write_text('still available')
+    return 0
+
+unitTests.run_tests = probe
+sys.exit(unitTests.main())
+"""
+    with tempfile.TemporaryDirectory() as parent:
+      environment = {**os.environ, "TMPDIR": parent, "TEMP": parent, "TMP": parent}
+      command = [sys.executable, "-c", script, str(Path(__file__).parent)]
+      first = subprocess.Popen(
+        command + ["wait"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, env=environment,
+      )
+      try:
+        first_path = first.stdout.readline().strip()
+        self.assertTrue(first_path)
+        second = subprocess.run(
+          command + ["exit"], capture_output=True, text=True,
+          env=environment, timeout=15, check=True,
+        )
+        second_path = second.stdout.strip()
+        self.assertTrue(second_path)
+        self.assertNotEqual(first_path, second_path)
+        self.assertEqual(Path(parent), Path(first_path).parent)
+        self.assertEqual(Path(parent), Path(second_path).parent)
+        self.assertFalse(Path(second_path).exists())
+        self.assertTrue(Path(first_path).is_dir())
+        _, stderr = first.communicate("continue\n", timeout=15)
+        self.assertEqual(0, first.returncode, stderr)
+        self.assertFalse(Path(first_path).exists())
+      finally:
+        if first.poll() is None:
+          first.kill()
+        first.communicate(timeout=15)

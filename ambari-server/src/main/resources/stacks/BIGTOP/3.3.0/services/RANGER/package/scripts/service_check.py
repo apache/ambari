@@ -29,6 +29,7 @@ from resource_management.core.signal_utils import TerminateStrategy
 from resource_management.libraries.functions.private_kerberos_cache import (
   PrivateKerberosCache,
 )
+from resource_management.libraries.functions.ranger_admin_client import RangerAdminClient
 from resource_management.libraries.script import Script
 
 
@@ -50,6 +51,13 @@ class RangerServiceCheck(Script):
       return
 
     ranger_external_url = self._validate_ranger_admin_url(params.ranger_external_url)
+    if not params.security_enabled:
+      identity = RangerAdminClient(ranger_external_url).profile(
+        params.admin_username, params.admin_password
+      )
+      if identity is None:
+        raise Fail("Configured Ranger Admin credentials do not authenticate")
+      return
     cache_context = nullcontext(None)
     if params.security_enabled:
       ranger_admin_keytab = getattr(params, "ranger_admin_keytab", None)
@@ -98,7 +106,7 @@ class RangerServiceCheck(Script):
       ]
       if params.security_enabled:
         command.extend(("--negotiate", "--user", ":"))
-      command.extend(("--url", ranger_external_url + "/login.jsp"))
+      command.extend(("--url", ranger_external_url + "/service/public/v2/api/service"))
       execute_options = {}
       if environment is not None:
         execute_options["environment"] = environment

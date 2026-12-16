@@ -144,7 +144,9 @@ def setup_ranger_plugin(
   component_user_keytab=None,
   cred_lib_path_override=None,
   plugin_home=None,
+  register_repository=True,
 ):
+  """Configure local plugin files, optionally registering the Ranger service."""
   repo_name = _require_safe_segment(repo_name, "Ranger repository name")
   ranger_repo_dir = os.path.join("/etc", "ranger", repo_name)
   credential_file = _require_path_within(
@@ -153,12 +155,11 @@ def setup_ranger_plugin(
   if credential_file != os.path.join(ranger_repo_dir, "cred.jceks"):
     raise Fail("Ranger credential file must be the repository cred.jceks file")
 
-  if stack_version_override is None:
-    stack_version = get_stack_version(component_select_name)
-  else:
-    stack_version = stack_version_override
-
   if not plugin_home:
+    if stack_version_override is None:
+      stack_version = get_stack_version(component_select_name)
+    else:
+      stack_version = stack_version_override
     stack_root = Script.get_stack_root()
     service_name = str(service_name).lower()
     plugin_home = format("{stack_root}/{stack_version}/ranger-{service_name}-plugin/")
@@ -211,11 +212,9 @@ def setup_ranger_plugin(
   component_conf_dir = conf_dict
 
   if plugin_enabled:
-    service_name_exist = get_policycache_service_name(
+    if register_repository and not get_policycache_service_name(
       service_name, repo_name, cache_service_list
-    )
-
-    if not service_name_exist:
+    ):
       if api_version is not None and api_version == "v2":
         ranger_adm_obj = RangeradminV2(
           url=policymgr_mgr_url, skip_if_rangeradmin_down=skip_if_rangeradmin_down
@@ -323,7 +322,7 @@ def setup_ranger_plugin(
     plugin_policymgr_ssl_properties_copy.update(plugin_policymgr_ssl_properties)
 
     for prop in plugin_password_properties:
-      if prop in plugin_policymgr_ssl_properties_copy:
+      if plugin_policymgr_ssl_properties_copy.get(prop):
         plugin_policymgr_ssl_properties_copy[prop] = "crypted"
 
     if str(service_name).lower() == "yarn":
@@ -401,6 +400,8 @@ def setup_ranger_plugin_keystore(
   cred_lib_path_override=None,
   plugin_home=None,
 ):
+  if not audit_db_is_enabled and not ssl_keystore_password and not ssl_truststore_password:
+    return
   if cred_lib_path_override is not None:
     cred_lib_path = cred_lib_path_override
   else:
@@ -418,23 +419,25 @@ def setup_ranger_plugin_keystore(
       xa_audit_db_password,
     )
 
-  create_password_in_credential_store(
-    "sslKeyStore",
-    provider_path,
-    cred_lib_path,
-    ambari_java_home,
-    None,
-    ssl_keystore_password,
-  )
+  if ssl_keystore_password:
+    create_password_in_credential_store(
+      "sslKeyStore",
+      provider_path,
+      cred_lib_path,
+      ambari_java_home,
+      None,
+      ssl_keystore_password,
+    )
 
-  create_password_in_credential_store(
-    "sslTrustStore",
-    provider_path,
-    cred_lib_path,
-    ambari_java_home,
-    None,
-    ssl_truststore_password,
-  )
+  if ssl_truststore_password:
+    create_password_in_credential_store(
+      "sslTrustStore",
+      provider_path,
+      cred_lib_path,
+      ambari_java_home,
+      None,
+      ssl_truststore_password,
+    )
 
   File(credential_file, owner=component_user, group=component_group, mode=0o640)
 
