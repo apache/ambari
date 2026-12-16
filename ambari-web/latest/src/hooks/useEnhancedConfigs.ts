@@ -702,7 +702,7 @@ function useEnhancedConfigs(
           const isAddServiceMode = controllerName === "addService";
           
           let shouldIncludeProperty = true;
-          if (isAddServiceMode && !isProxyUserProperty && !isTezHistoryLoggingProperty && targetServiceName && installedServices?.includes(targetServiceName)) {
+          if (isAddServiceMode && !isProxyUserProperty && !isTezHistoryLoggingProperty && targetServiceName && alreadyInstalledServices?.includes(targetServiceName)) {
             shouldIncludeProperty = false;
           }
           if (!isWizard()) {
@@ -815,7 +815,7 @@ function useEnhancedConfigs(
     recommededConfigsRef.current = filteredRecommendations;
   }
   
-  const onValueUpdate = useDebounce(
+  const debouncedValueUpdate = useDebounce(
     async (config: PropertyType, configProperties: ConfigPropertiesType) => {
       if (
         config.isVisible === false ||
@@ -860,7 +860,6 @@ function useEnhancedConfigs(
       });
       recommededConfigsRef.current = filteredRecommendations;
 
-      set(config, "didUserOverrideValue", true);
       const configType = config.type || getConfigTagFromFileName(config.fileName || "");
       const old = config.oldValue;
       set(config, "oldValue", config.value);
@@ -888,6 +887,17 @@ function useEnhancedConfigs(
       }
     },
     800
+  );
+
+  // Mark the manual edit synchronously, as Classic's ValueObserver does. The debounced run
+  // above is cancelled when another field changes within its window, so the flag must not
+  // depend on it: Add Service auto-apply would otherwise overwrite the user's value.
+  const onValueUpdate = useCallback(
+    (config: PropertyType, configProperties: ConfigPropertiesType) => {
+      set(config, "didUserOverrideValue", true);
+      debouncedValueUpdate(config, configProperties);
+    },
+    [debouncedValueUpdate],
   );
 
   function getComponentsBlueprint() {

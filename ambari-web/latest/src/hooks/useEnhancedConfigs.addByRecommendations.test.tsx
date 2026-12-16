@@ -200,4 +200,52 @@ describe("useEnhancedConfigs addByRecommendations", () => {
     expect(configs.HDFS).toBeUndefined();
     expect(Object.keys(configs)).toEqual(["HIVE"]);
   });
+
+  describe("recommended properties of a service being added inside the Step 7 child", () => {
+    // The child scopes every in-scope service as installedServices; only clusterInstalledServices
+    // says which services are already on the cluster.
+    const hiveSettingResponse = {
+      resources: [{
+        recommendations: {
+          blueprint: {
+            configurations: {
+              "hive-site": { properties: { "hive.new.setting": "enabled" } },
+            },
+          },
+        },
+      }],
+    };
+
+    const processChild = (clusterInstalledServices: string[]) => {
+      const setConfigProperties = vi.fn();
+      const { result } = renderHook(
+        () => useEnhancedConfigs(
+          setConfigProperties, undefined, ["HDFS", "HIVE"], undefined, "addService",
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          clusterInstalledServices,
+        ),
+        { wrapper },
+      );
+      act(() => {
+        result.current.processRecommendations(hiveSettingResponse, stepConfigs());
+      });
+      expect(setConfigProperties).toHaveBeenCalledTimes(1);
+      return setConfigProperties.mock.calls[0][0] as ConfigPropertiesType;
+    };
+
+    const propertyNamesOf = (configs: ConfigPropertiesType, serviceName: string) =>
+      Object.values(configs[serviceName] ?? {}).flatMap((section) => Object.keys(section.properties));
+
+    it("adds a recommended property for a service that is not installed yet", () => {
+      const configs = processChild(["HDFS"]);
+
+      expect(propertyNamesOf(configs, "HIVE")).toContain("hive.new.setting");
+    });
+
+    it("still omits a recommended property for a service that is already installed", () => {
+      const configs = processChild(["HDFS", "HIVE"]);
+
+      expect(propertyNamesOf(configs, "HIVE")).not.toContain("hive.new.setting");
+    });
+  });
 });

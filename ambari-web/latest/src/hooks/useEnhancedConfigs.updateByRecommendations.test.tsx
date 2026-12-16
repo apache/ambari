@@ -18,7 +18,7 @@
 
 import { act, renderHook } from "@testing-library/react";
 import type { ContextType, ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppContext } from "../store/context";
 import { ConfigPropertiesType } from "../screens/CommonConfigs/types";
 import useEnhancedConfigs from "./useEnhancedConfigs";
@@ -163,5 +163,49 @@ describe("useEnhancedConfigs updateConfigsByRecommendations", () => {
 
     expect(jdbcUrl(configs).value).toBe(RECOMMENDED_URL);
     expect(configs.HDFS["hdfs-site"].properties["dfs.replication"].value).toBe("2");
+  });
+
+  describe("manual edits made while a debounced recommendation run is pending", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("keeps a typed value protected when a later edit to another field cancels its run", () => {
+      const setConfigProperties = vi.fn();
+      const { result } = renderHook(
+        () => useEnhancedConfigs(setConfigProperties, undefined, ["HDFS"], undefined, "addService"),
+        { wrapper },
+      );
+      const configs = stepConfigs();
+      const url = jdbcUrl(configs);
+      url.value = "jdbc:mysql://manual.example:3307/ranger";
+
+      act(() => {
+        result.current.onValueUpdate(url, configs);
+      });
+      // The override is recorded at edit time, not when the 800ms debounced run fires.
+      expect(url.didUserOverrideValue).toBe(true);
+
+      // A second field changes 400ms later, inside the window, so the first run is cancelled.
+      const replication = configs.HDFS["hdfs-site"].properties["dfs.replication"];
+      replication.value = "4";
+      act(() => {
+        vi.advanceTimersByTime(400);
+        result.current.onValueUpdate(replication, configs);
+      });
+
+      act(() => {
+        result.current.processRecommendations(advisorResponse(), configs);
+      });
+
+      expect(setConfigProperties).toHaveBeenCalledTimes(1);
+      const applied = setConfigProperties.mock.calls[0][0] as ConfigPropertiesType;
+      expect(jdbcUrl(applied).value).toBe("jdbc:mysql://manual.example:3307/ranger");
+      expect(jdbcUrl(applied).recommendedValue).toBe(RECOMMENDED_URL);
+    });
   });
 });
