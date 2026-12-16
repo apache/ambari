@@ -177,7 +177,6 @@ class TestHostInfo(TestCase):
     self.assertEqual(1, cit_mock.call_count)
 
   def verifyReturnedValues(self, dict):
-    self.assertIn("MANAGED_JAVA_V1", dict["resourceProtocols"])
     hostInfo = HostInfoLinux()
     self.assertEqual(dict["alternatives"], [])
     self.assertEqual(dict["stackFoldersAndFiles"], [])

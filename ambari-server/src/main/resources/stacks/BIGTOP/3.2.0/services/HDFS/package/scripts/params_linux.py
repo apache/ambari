@@ -24,7 +24,6 @@ from router_utils import build_router_client_sites, format_router_host
 import json
 import os
 import re
-from hdfs_java import java_runtime_context
 
 from ambari_commons.os_check import OSCheck
 
@@ -499,11 +498,8 @@ HdfsResource = functools.partial(
 
 name_node_params = default("/commandParams/namenode", None)
 
-java_context = java_runtime_context(config["ambariLevelParams"])
-java_home = java_context["java_home"]
-java_home_shell = java_context["java_home_shell"]
-java_exec = java_context["java_exec"]
-java_feature_version = java_context["java_feature_version"]
+java_home = config["ambariLevelParams"]["java_home"]
+java_exec = format("{java_home}/bin/java")
 
 ambari_java_home = config['ambariLevelParams']['ambari_java_home']
 ambari_java_exec = format("{ambari_java_home}/bin/java")

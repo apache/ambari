@@ -97,11 +97,6 @@ import {
 } from "../../CommonConfigs/themeLoadUtils";
 import { getCategoryClientErrors } from "./categoryValidation";
 import ManagedDependencySettings from "../ManagedDependencySettings";
-import JavaRuntimeSettings from "../JavaRuntimeSettings";
-import type { JavaRuntimeDraft } from "../javaRuntimeSelection";
-import ExistingClusterJavaPreparation from "../ExistingClusterJavaPreparation";
-import type { JavaDefaultPreparationState } from "../JavaDefaultPreparation";
-import UserContext from "../../../store/UserContext";
 import {
   buildManagedDependencyClientConfig,
   mergeManagedDependencyConfigProperties,
@@ -132,8 +127,6 @@ const createConfigurationStepPayload = (
   selectedTab: string,
   selectedServicesByTab: Record<string, string>,
   managedDependencyClientConfig: Record<string, Record<string, string>>,
-  javaRuntimeDraft: JavaRuntimeDraft | null,
-  javaDefaultPreparation: JavaDefaultPreparationState | null = null,
 ) => ({
   step,
   data: {
@@ -142,8 +135,6 @@ const createConfigurationStepPayload = (
     configs,
     stackLevelConfigs,
     managedDependencyClientConfig,
-    javaRuntimeDraft,
-    ...(javaDefaultPreparation ? { javaDefaultPreparation } : {}),
     preInstallChecksWereRun,
     navigation: {
       selectedTab,
@@ -318,7 +309,6 @@ const preserveEditedConfigValues = (
 export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
   const { Context } = useContext(ContextWrapper);
   const { t } = useTranslation();
-  const javaRuntimeUser = useContext(UserContext);
   const {
     ambariProperties,
     cluster,
@@ -369,15 +359,6 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
   );
   const storedConfigProperties =
     getStepData("CONFIGURATION", "configProperties") || {};
-  const [javaRuntimeDraft, setJavaRuntimeDraft] = useState<JavaRuntimeDraft | null>(
-    getStepData("CONFIGURATION", "javaRuntimeDraft")
-      || (wizardName === "clusterCreation" ? getStepData("HOST_STATUS", "javaDefaultPreparation")?.draft : null) || null,
-  );
-  const [javaRuntimeBlocked, setJavaRuntimeBlocked] = useState(false);
-  const [javaDefaultPreparation, setJavaDefaultPreparation] = useState<JavaDefaultPreparationState | null>(
-    getStepData("CONFIGURATION", "javaDefaultPreparation") || null,
-  );
-  const [javaPreparationReadyScope, setJavaPreparationReadyScope] = useState<string | null>(null);
   const storedNavigation =
     getStepData("CONFIGURATION", "navigation") || {};
   const [themes, setThemes] = useState<any>(
@@ -492,10 +473,6 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
             return host.bootStatus === BootStatus.REGISTERED;
           })
           .map((host: any) => host.name);
-  const javaPreparationScope = JSON.stringify([runtimeKey, draftId, clusterName, [...(hostsList || [])].sort(),
-    javaRuntimeDraft?.baseConfigTag, javaRuntimeDraft?.catalogRevision, javaRuntimeDraft?.policy.cluster_default.runtime_id]);
-  const javaPreparationReady = wizardName !== "addService" || !javaRuntimeDraft
-    || javaPreparationReadyScope === javaPreparationScope;
 
   const mastersData: any = getStepData("MASTERS", "mastersData");
   const slavesData: any = getStepData(
@@ -578,8 +555,6 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
         selectedTab,
         selectedServicesByTab,
         managedDependencyClientConfig,
-        javaRuntimeDraft,
-        javaDefaultPreparation,
       ).data,
     );
   };
@@ -655,8 +630,6 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
         selectedTab,
         selectedServicesByTab,
         managedDependencyClientConfig,
-        javaRuntimeDraft,
-        javaDefaultPreparation,
       ),
     });
   }, [
@@ -668,8 +641,6 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
     selectedTab,
     selectedServicesByTab,
     JSON.stringify(managedDependencyClientConfig),
-    JSON.stringify(javaRuntimeDraft),
-    JSON.stringify(javaDefaultPreparation),
   ]);
 
   const initialServiceComponents = get(
@@ -2906,8 +2877,6 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
         selectedTab,
         selectedServicesByTab,
         managedDependencyClientConfig,
-        javaRuntimeDraft,
-        javaDefaultPreparation,
       )),
     });
     if (wizardName === "addService") {
@@ -2933,7 +2902,6 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
   };
 
   const handleNext = async () => {
-    if (javaRuntimeBlocked || !javaPreparationReady) return;
     if (tabMapping[selectedTab].nextTab && wizardName === "clusterCreation") {
       const nextTab = findNextEnabledConfigurationTab(
         selectedTab,
@@ -3048,42 +3016,6 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
         selections={managedDependencies}
         view="configuration"
       />
-      {javaRuntimeUser && (
-        <JavaRuntimeSettings
-          query={{
-            clusterName: wizardName === "addService" ? clusterName : undefined,
-            stackName,
-            stackVersion,
-            hosts: hostsList || [],
-          }}
-          services={services.filter(name => !servicesData[name].installed)}
-          scopeKey={`${runtimeKey}:${draftId}:${wizardName}`}
-          draft={javaRuntimeDraft}
-          allowReset={wizardName !== "clusterCreation"}
-          canEditDefault={wizardName === "clusterCreation"
-            ? false
-            : javaRuntimeUser.hasAuthorization("CLUSTER.MODIFY_CONFIGS", clusterName)}
-          canEditServices={wizardName === "clusterCreation"
-            ? javaRuntimeUser.hasGlobalAuthorization("AMBARI.ADD_DELETE_CLUSTERS")
-            : javaRuntimeUser.hasAuthorization("SERVICE.MODIFY_CONFIGS", clusterName)}
-          onChange={next => { setJavaRuntimeDraft(next); markConfigEdited(); }}
-          onBlocked={setJavaRuntimeBlocked}
-        />
-      )}
-      {javaRuntimeUser && wizardName === "addService" && (
-        <ExistingClusterJavaPreparation clusterName={clusterName} hosts={hostsList || []}
-          scopeKey={javaPreparationScope} draft={javaRuntimeDraft} saved={javaDefaultPreparation}
-          canPrepare={javaRuntimeUser.hasAuthorization("CLUSTER.MODIFY_CONFIGS", clusterName)}
-          onReady={ready => setJavaPreparationReadyScope(ready ? javaPreparationScope : null)}
-          onSave={async next => {
-            if (typeof storeStepDataAndFlush !== "function") throw new Error("Durable wizard persistence is unavailable");
-            await storeStepDataAndFlush(currentStep.name, createConfigurationStepPayload(
-              currentStep.name, configProperties, themes, configs, stackLevelConfigs, preInstallChecksWereRun,
-              selectedTab, selectedServicesByTab, managedDependencyClientConfig, javaRuntimeDraft, next,
-            ).data);
-            setJavaDefaultPreparation(next);
-          }} />
-      )}
       <div>
         {themeLoadNotice && (
           <Alert
@@ -3202,7 +3134,7 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
         )}
       </div>
       <WizardFooter
-        isNextEnabled={isNextEnabled && !javaRuntimeBlocked && javaPreparationReady}
+        isNextEnabled={isNextEnabled}
         lifted
         onNext={() => void handleNext()}
         onCancel={() => flushStateToDb("cancel")}

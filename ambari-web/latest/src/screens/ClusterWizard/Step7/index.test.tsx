@@ -28,7 +28,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppContext } from "../../../store/context";
 import { ServiceContext } from "../../../store/ServiceContext";
-import UserContext from "../../../store/UserContext";
 import { ContextWrapper } from "..";
 import "../../../i18n";
 
@@ -54,8 +53,6 @@ type ConfigurationPayload = {
 const mocks = vi.hoisted(() => ({
   dispatch: vi.fn(),
   flushStateToDb: vi.fn(),
-  storeStepDataAndFlush: vi.fn(),
-  javaPreparation: vi.fn(),
   getConfigValues: vi.fn(),
   getConfigsByTags: vi.fn(),
   getRecommendations: vi.fn(),
@@ -242,12 +239,6 @@ vi.mock("../../../components/StepWizard/WizardFooter", () => ({
   ),
 }));
 
-vi.mock("../JavaRuntimeSettings", () => ({ default: () => null }));
-vi.mock("../ExistingClusterJavaPreparation", () => ({ default: (props: any) => {
-  mocks.javaPreparation(props);
-  return <button onClick={() => props.onReady(true)}>Confirm prepared Java</button>;
-} }));
-
 import Step7, {
   addAlertNotificationProperties,
   findNextEnabledConfigurationTab,
@@ -380,7 +371,6 @@ const findStoredProperty = (
 function renderStep(
   wizardName: "clusterCreation" | "addService",
   steps: WizardStepsFixture = createWizardSteps(),
-  user?: any,
 ) {
   const state = {
     [`${wizardName}Steps`]: steps,
@@ -388,7 +378,6 @@ function renderStep(
   const contextValue = {
     dispatch: mocks.dispatch,
     flushStateToDb: mocks.flushStateToDb,
-    storeStepDataAndFlush: mocks.storeStepDataAndFlush,
     installedHosts: ["host1"],
     installedServices: wizardName === "addService" ? ["HDFS"] : [],
     withStateCheckpoint: async (request: (revision: number) => Promise<unknown>) =>
@@ -402,7 +391,7 @@ function renderStep(
   };
   const WizardContext = createContext(contextValue);
 
-  const content = (
+  return render(
     <AppContext.Provider
       value={
         {
@@ -427,7 +416,6 @@ function renderStep(
       </ServiceContext.Provider>
     </AppContext.Provider>
   );
-  return render(user ? <UserContext.Provider value={user}>{content}</UserContext.Provider> : content);
 }
 
 describe("Step 7 Theme fallback", () => {
@@ -435,7 +423,6 @@ describe("Step 7 Theme fallback", () => {
     vi.clearAllMocks();
     mocks.useEnhancedConfigsArgs.length = 0;
     mocks.flushStateToDb.mockResolvedValue(undefined);
-    mocks.storeStepDataAndFlush.mockResolvedValue(undefined);
     mocks.getConfigValues.mockResolvedValue(existingClusterValues);
     mocks.getConfigsByTags.mockResolvedValue({ items: [] });
     mocks.getRecommendations.mockResolvedValue({});
@@ -446,47 +433,6 @@ describe("Step 7 Theme fallback", () => {
   });
 
   afterEach(cleanup);
-
-  it("checkpoints Add Service default preparation and blocks Next until it is verified", async () => {
-    const steps = createWizardSteps();
-    const draft = { schema_version: 1, baseConfigTag: "v7", catalogRevision: "c1", policy: {
-      schema_version: 1, cluster_default: { runtime_id: "java11" }, services: {},
-    } };
-    steps.CONFIGURATION = { data: { javaRuntimeDraft: draft } };
-    renderStep("addService", steps, { hasAuthorization: () => true, hasGlobalAuthorization: () => true });
-    await screen.findByTestId("config-default");
-    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
-    const preparation = mocks.javaPreparation.mock.calls.at(-1)![0];
-    expect(preparation).toMatchObject({ clusterName: "cluster1", hosts: ["host1"], draft, canPrepare: true });
-    const saved = { draft, job: { plan: { operationId: "975107e3-a549-4a5c-813d-a8386f598423" }, receipt: null } };
-    await act(async () => preparation.onSave(saved));
-    expect(mocks.storeStepDataAndFlush).toHaveBeenCalledWith("CONFIGURATION", expect.objectContaining({
-      javaRuntimeDraft: draft, javaDefaultPreparation: saved,
-    }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm prepared Java" }));
-    await waitFor(() => expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    await waitFor(() => expect(mocks.flushStateToDb).toHaveBeenCalledWith("jump", 5));
-    const final = mocks.dispatch.mock.calls.map(([action]) => action).filter(action => action.type === "STORE INFORMATION").at(-1);
-    expect(final.payload.data.javaDefaultPreparation).toEqual(saved);
-  });
-
-  it("keeps the old preparation visible when clearing its checkpoint fails", async () => {
-    const steps = createWizardSteps();
-    const draft = { schema_version: 1, baseConfigTag: "v7", catalogRevision: "c1", policy: {
-      schema_version: 1, cluster_default: { runtime_id: "java11" }, services: {},
-    } };
-    const saved = { draft, job: { plan: { operationId: "975107e3-a549-4a5c-813d-a8386f598423" }, receipt: null } };
-    steps.CONFIGURATION = { data: { javaRuntimeDraft: draft, javaDefaultPreparation: saved } };
-    renderStep("addService", steps, { hasAuthorization: () => true, hasGlobalAuthorization: () => true });
-    await screen.findByTestId("config-default");
-    mocks.storeStepDataAndFlush.mockRejectedValueOnce(new Error("checkpoint unavailable"));
-    const preparation = mocks.javaPreparation.mock.calls.at(-1)![0];
-    await act(async () => {
-      await expect(preparation.onSave({ draft, job: null })).rejects.toThrow("checkpoint unavailable");
-    });
-    expect(mocks.javaPreparation.mock.calls.at(-1)![0].saved).toEqual(saved);
-  });
 
   it("skips disabled configuration categories when advancing", () => {
     expect(

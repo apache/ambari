@@ -24,13 +24,15 @@ import { Outlet } from "react-router-dom";
  
 const InstallerLayout: FunctionComponent = () => {
     return(
-        <div className="d-flex flex-column min-vh-100">
+        <>
+            <div className="d-flex flex-column h-95">
                 <NavBar viewsList={[]} subPath="Installer"/>
-                <div className="flex-grow-1" style={{ paddingBottom: '50px' }}>
+                <div className="h-100" style={{ paddingBottom: '50px' }}>
                     <Outlet/>
                 </div>
-            <LicenseFooter hasSidebar={false} fixed={false} />
-        </div>
+            </div>
+            <LicenseFooter hasSidebar={false} />
+        </>
     )
 }
  
