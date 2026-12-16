@@ -396,7 +396,8 @@ class HostInfoLinux(HostInfo):
 
     metrics["hostHealth"] = {}
     metrics["resourceProtocols"] = ["MPACK_RESOURCES_V1"]
-    metrics["installedJdks"] = installed_jdks()
+    extra = self.config.get("agent", "java_home_paths", "") if self.config else ""
+    metrics["installedJdks"] = installed_jdks(extra=extra.split(":") if isinstance(extra, str) else [])
 
     if checkJavaProcs:
       java = []

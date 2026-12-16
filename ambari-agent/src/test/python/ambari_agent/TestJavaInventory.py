@@ -49,6 +49,10 @@ class TestJavaInventory(TestCase):
 
   def test_inventory(self):
     self.assertEqual({str(self.home): 11}, installed_jdks([self.root]))
+    self.assertEqual({str(self.home): 11}, installed_jdks([], [str(self.home)]))
+    self.release.chmod(0o666)
+    self.assertEqual({}, installed_jdks([self.root]))
+    self.release.chmod(0o644)
     self.release.write_text('JAVA_VERSION="1.8.0_392"')
     self.assertEqual({str(self.home): 8}, installed_jdks([self.root]))
     self.release.write_text('JAVA_VERSION="unknown"')

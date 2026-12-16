@@ -35,17 +35,22 @@ def feature(home):
     return None
   try:
     release = os.path.join(home, "release")
-    if not stat.S_ISREG(os.stat(release).st_mode):
+    metadata = os.stat(release)
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_mode & 0o022:
       return None
-    with open(release, "rb") as stream:
+    with open(release, "rb", opener=lambda path, flags: os.open(path, flags | os.O_NONBLOCK)) as stream:
       match = re.search(rb'^JAVA_VERSION="(?:1\.)?([1-9][0-9]{0,2})(?:[._+-][^"\r\n]+)?"\r?$', stream.read(65536), re.M)
       return int(match.group(1)) if match else None
   except OSError:
     return None
 
 
-def installed_jdks(roots=("/usr/lib/jvm", "/usr/java", "/opt/java", "/var/lib/ambari-agent/java")):
+def installed_jdks(roots=("/usr/lib/jvm", "/usr/java", "/opt/java", "/var/lib/ambari-agent/java"), extra=()):
   result = {}
+  for home in extra[:64]:
+    version = feature(home)
+    if version:
+      result[home] = version
   for root in roots:
     try:
       with os.scandir(root) as entries:
