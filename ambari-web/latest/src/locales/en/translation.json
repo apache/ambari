@@ -1,5 +1,27 @@
 
 {
+  "jdkManagement": {
+    "title": "JDK Management",
+    "hint": "Select hosts to query approved yum packages. Installation does not assign a JDK to services or restart them.",
+    "host": "Host",
+    "inventory": "Reported Java installations",
+    "result": "Task result and package details",
+    "offline": "Offline",
+    "query": "Query packages",
+    "refresh": "Refresh inventory",
+    "retry": "Query failed hosts again",
+    "confirm": "Install these packages and dependencies on the listed hosts? Each row shows repository, name, epoch, version, release, architecture and SHA-256.",
+    "install": "Install on {{count}} host(s)",
+    "running": "Running background request #{{id}}",
+    "loadError": "Cannot load hosts. Refresh inventory to retry.",
+    "requestError": "Cannot confirm submission. Check background operations before retrying.",
+    "checkTask": "Check background request #{{id}} for the result.",
+    "failed": "Failed. Check background operations.",
+    "available": "Available",
+    "installed": "Installed",
+    "present": "Already installed",
+    "waiting": "Waiting for host report"
+  },
   "serviceJdk": {
     "title": "Service JDK",
     "help": "Choose a JDK reported by the target hosts. Check service compatibility before saving. Component settings take priority. Restart affected components to apply changes.",

@@ -1,4 +1,26 @@
 {
+  "jdkManagement": {
+    "title": "JDK 管理",
+    "hint": "勾选主机后查询获准的 yum 包。安装后需自行选择服务 JDK，不会自动重启。",
+    "host": "主机",
+    "inventory": "已上报的 Java",
+    "result": "任务结果和包详情",
+    "offline": "离线",
+    "query": "查询可安装包",
+    "refresh": "刷新主机上报",
+    "retry": "仅重新查询失败主机",
+    "confirm": "确认在以下主机安装这些软件包及依赖？每行依次为仓库、包名、Epoch、版本、发行号、架构和 SHA-256。",
+    "install": "在 {{count}} 台主机安装",
+    "running": "后台任务 #{{id}} 执行中",
+    "loadError": "主机加载失败，请刷新主机上报。",
+    "requestError": "无法确认任务是否提交，请查看后台操作后再试。",
+    "checkTask": "请在后台操作查看任务 #{{id}} 的结果。",
+    "failed": "失败，请查看后台操作。",
+    "available": "可安装",
+    "installed": "已安装",
+    "present": "已安装，跳过",
+    "waiting": "等待主机上报"
+  },
   "serviceJdk": {
     "title": "服务 JDK",
     "help": "请选择目标主机上报的 JDK。保存前请确认服务兼容性。组件设置优先，重启受影响的组件后生效。",
