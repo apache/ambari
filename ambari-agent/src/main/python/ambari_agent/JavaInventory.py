@@ -22,6 +22,28 @@ import json
 import os
 import re
 import stat
+import subprocess
+
+
+def _el7_openjdk8(home):
+  """Some EL7 development RPMs omit release. Require both registered tools."""
+  if not re.fullmatch(r"/usr/lib/jvm/java-1\.8\.0-openjdk-[a-zA-Z0-9_.+-]+", home):
+    return None
+  tools = [os.path.join(home, "bin", tool) for tool in ("java", "javac")]
+  try:
+    for path in tools:
+      info = os.lstat(path)
+      if (not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_mode & 0o022
+          or not os.access(path, os.X_OK) or os.path.realpath(path) != path):
+        return None
+    owners = subprocess.check_output(
+      ["/usr/bin/rpm", "-qf", "--qf", "%{NAME}\\n"] + tools,
+      stderr=subprocess.DEVNULL, timeout=3)
+    if owners.splitlines() == [b"java-1.8.0-openjdk-devel"] * 2:
+      return 8
+  except (OSError, subprocess.SubprocessError):
+    pass
+  return None
 
 
 def feature(home):
@@ -41,6 +63,8 @@ def feature(home):
     with open(release, "rb", opener=lambda path, flags: os.open(path, flags | os.O_NONBLOCK)) as stream:
       match = re.search(rb'^JAVA_VERSION="(?:1\.)?([1-9][0-9]{0,2})(?:[._+-][^"\r\n]+)?"\r?$', stream.read(65536), re.M)
       return int(match.group(1)) if match else None
+  except FileNotFoundError:
+    return None if os.path.lexists(release) else _el7_openjdk8(home)
   except OSError:
     return None
 

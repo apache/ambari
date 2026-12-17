@@ -23,8 +23,9 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
-from ambari_agent.JavaInventory import installed_jdks, validate_selection
+from ambari_agent.JavaInventory import _el7_openjdk8, installed_jdks, validate_selection
 
 
 class TestJavaInventory(TestCase):
@@ -46,6 +47,19 @@ class TestJavaInventory(TestCase):
       "configurations": {"cluster-env": {"java_home_overrides": json.dumps(overrides)}},
       "ambariLevelParams": {"java_home": str(self.home), "java_version": "11"},
     })
+
+  @patch("ambari_agent.JavaInventory.subprocess.check_output")
+  def test_el7_requires_both_rpm_owners(self, query):
+    home = "/usr/lib/jvm/java-1.8.0-openjdk-1.8.0.412.el7.x86_64"
+    self.assertIsNone(_el7_openjdk8("/tmp/jdk"))
+    query.assert_not_called()
+    with patch("os.lstat") as info, patch("os.path.realpath", side_effect=lambda p: p), patch("os.access", return_value=True):
+      info.return_value.st_mode = 0o100755
+      info.return_value.st_uid = 0
+      query.return_value = b"java-1.8.0-openjdk-devel\n" * 2
+      self.assertEqual(_el7_openjdk8(home), 8)
+      query.return_value = b"java-1.8.0-openjdk-devel\nother\n"
+      self.assertIsNone(_el7_openjdk8(home))
 
   def test_inventory(self):
     self.assertEqual({str(self.home): 11}, installed_jdks([self.root]))
