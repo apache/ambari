@@ -717,13 +717,23 @@ class CustomServiceOrchestrator(object):
       else None
     )
 
-    command_dict = self.configuration_builder.get_configuration(
-      cluster_id, service_name, component_name, required_config_timestamp
-    )
+    # JDK inventory and installation only need Agent settings and custom action
+    # resources. A registered host may have no service topology or configs yet.
+    # Keep the actual cluster and task identity in the command header.
+    if (
+      command_header.get("roleCommand") == self.CUSTOM_ACTION_COMMAND
+      and component_name in ("jdk_yum_query", "jdk_yum_install")
+      and command_header.get("commandParams", {}).get("script") == component_name + ".py"
+    ):
+      command_dict = self.configuration_builder.get_configuration(None, None, None)
+    else:
+      command_dict = self.configuration_builder.get_configuration(
+        cluster_id, service_name, component_name, required_config_timestamp
+      )
 
     # remove data populated from topology to avoid merge and just override
     if "clusterHostInfo" in command_header:
-      del command_dict["clusterHostInfo"]
+      command_dict.pop("clusterHostInfo", None)
 
     command = Utils.update_nested(Utils.get_mutable_copy(command_dict), command_header)
     self._apply_configuration_type_overrides(command, command_header)
