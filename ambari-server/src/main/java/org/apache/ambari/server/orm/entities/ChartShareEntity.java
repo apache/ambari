@@ -42,7 +42,7 @@ public class ChartShareEntity {
   @Column(name = "id", nullable = false, updatable = false)
   private Long id;
 
-  @Column(name = "cluster", nullable = false, length = 128)
+  @Column(name = "cluster_name", nullable = false, length = 128)
   private String cluster = "";
 
   @Column(name = "datasource_id", nullable = false)

@@ -18,15 +18,19 @@
 package org.apache.ambari.server.upgrade;
 
 import static org.easymock.EasyMock.anyObject;
+import static org.easymock.EasyMock.capture;
 import static org.easymock.EasyMock.eq;
 import static org.easymock.EasyMock.expect;
 import static org.easymock.EasyMock.expectLastCall;
+import static org.easymock.EasyMock.newCapture;
 import static org.easymock.EasyMock.replay;
 import static org.easymock.EasyMock.verify;
+import static org.junit.Assert.assertEquals;
 
 import java.util.List;
 
 import org.apache.ambari.server.orm.DBAccessor;
+import org.easymock.Capture;
 import org.easymock.EasyMockSupport;
 import org.junit.Before;
 import org.junit.Test;
@@ -81,7 +85,7 @@ public class UpgradeCatalog310Test {
     expectLastCall();
     dbAccessor.createIndex("idx_chart_share_create_at", UpgradeCatalog310.CHART_SHARE_TABLE, "create_at");
     expectLastCall();
-    dbAccessor.createIndex("idx_chart_share_cluster", UpgradeCatalog310.CHART_SHARE_TABLE, "cluster");
+    dbAccessor.createIndex("idx_chart_share_cluster", UpgradeCatalog310.CHART_SHARE_TABLE, "cluster_name");
     expectLastCall();
 
     replay(dbAccessor, injector);
@@ -108,6 +112,7 @@ public class UpgradeCatalog310Test {
     expectLastCall();
     expect(dbAccessor.tableExists(UpgradeCatalog310.BOARD_TABLE)).andReturn(true);
     expect(dbAccessor.tableHasColumn(UpgradeCatalog310.BOARD_TABLE, "cluster_name")).andReturn(true);
+    expect(dbAccessor.tableHasColumn(UpgradeCatalog310.BOARD_TABLE, "public")).andReturn(false);
     dbAccessor.dropUniqueConstraint(UpgradeCatalog310.BOARD_TABLE,
         UpgradeCatalog310.OLD_BOARD_GROUP_NAME_CONSTRAINT, true);
     expectLastCall();
@@ -121,6 +126,7 @@ public class UpgradeCatalog310Test {
     expectLastCall();
     expect(dbAccessor.tableExists(UpgradeCatalog310.BOARD_PAYLOAD_TABLE)).andReturn(true);
     expect(dbAccessor.tableExists(UpgradeCatalog310.CHART_SHARE_TABLE)).andReturn(true);
+    expect(dbAccessor.tableHasColumn(UpgradeCatalog310.CHART_SHARE_TABLE, "cluster")).andReturn(false);
     replay(dbAccessor, injector);
 
     catalog.createDatasourceTable();
@@ -129,5 +135,39 @@ public class UpgradeCatalog310Test {
     catalog.createChartShareTable();
 
     verify(dbAccessor);
+  }
+
+  @Test
+  public void testRenamesReservedWordColumnsInExistingTables() throws Exception {
+    expect(dbAccessor.tableExists(UpgradeCatalog310.BOARD_TABLE)).andReturn(true);
+    expect(dbAccessor.tableHasColumn(UpgradeCatalog310.BOARD_TABLE, "cluster_name")).andReturn(true);
+    expect(dbAccessor.tableHasColumn(UpgradeCatalog310.BOARD_TABLE, "public")).andReturn(true);
+    Capture<DBAccessor.DBColumnInfo> boardColumn = newCapture();
+    dbAccessor.renameColumn(eq(UpgradeCatalog310.BOARD_TABLE), eq("public"), capture(boardColumn));
+    expectLastCall();
+    dbAccessor.dropUniqueConstraint(UpgradeCatalog310.BOARD_TABLE,
+        UpgradeCatalog310.OLD_BOARD_GROUP_NAME_CONSTRAINT, true);
+    expectLastCall();
+    dbAccessor.dropUniqueConstraint(UpgradeCatalog310.BOARD_TABLE,
+        UpgradeCatalog310.BOARD_CLUSTER_GROUP_NAME_CONSTRAINT, true);
+    expectLastCall();
+    dbAccessor.addUniqueConstraint(UpgradeCatalog310.BOARD_TABLE,
+        UpgradeCatalog310.BOARD_CLUSTER_GROUP_NAME_CONSTRAINT, "cluster_name", "group_id", "name");
+    expectLastCall();
+    dbAccessor.createIndex("idx_board_cluster", UpgradeCatalog310.BOARD_TABLE, "cluster_name");
+    expectLastCall();
+    expect(dbAccessor.tableExists(UpgradeCatalog310.CHART_SHARE_TABLE)).andReturn(true);
+    expect(dbAccessor.tableHasColumn(UpgradeCatalog310.CHART_SHARE_TABLE, "cluster")).andReturn(true);
+    Capture<DBAccessor.DBColumnInfo> chartShareColumn = newCapture();
+    dbAccessor.renameColumn(eq(UpgradeCatalog310.CHART_SHARE_TABLE), eq("cluster"), capture(chartShareColumn));
+    expectLastCall();
+    replay(dbAccessor, injector);
+
+    catalog.createBoardTable();
+    catalog.createChartShareTable();
+
+    verify(dbAccessor);
+    assertEquals("is_public", boardColumn.getValue().getName());
+    assertEquals("cluster_name", chartShareColumn.getValue().getName());
   }
 }

@@ -76,6 +76,17 @@ public class DDLTests {
   }
 
   @Test
+  public void testOracleHasNoReservedWordColumns() throws Exception {
+    DDL ddl = DDLTestUtils.getDdl("Oracle");
+    for (Table table : ddl.tables.values()) {
+      for (String column : table.columns) {
+        Assert.assertFalse("Column " + table.name + "." + column + " is a reserved word in Oracle",
+            column.equalsIgnoreCase("public") || column.equalsIgnoreCase("cluster"));
+      }
+    }
+  }
+
+  @Test
   public void testVerifySqlAnywhere() throws Exception {
     verifyDDL("SQLAnywhere");
   }

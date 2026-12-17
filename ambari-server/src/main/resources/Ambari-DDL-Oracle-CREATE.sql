@@ -874,7 +874,7 @@ CREATE TABLE board (
   name VARCHAR2(191) NOT NULL,
   ident VARCHAR2(200) DEFAULT '' NOT NULL,
   tags VARCHAR2(255) DEFAULT '' NOT NULL,
-  public NUMBER(10) DEFAULT 0 NOT NULL,
+  is_public NUMBER(10) DEFAULT 0 NOT NULL,
   built_in NUMBER(10) DEFAULT 0 NOT NULL,
   hide NUMBER(10) DEFAULT 0 NOT NULL,
   create_at NUMBER(19) DEFAULT 0 NOT NULL,
@@ -897,7 +897,7 @@ CREATE TABLE board_payload (
 
 CREATE TABLE chart_share (
   id NUMBER(19) NOT NULL,
-  cluster VARCHAR2(128) NOT NULL,
+  cluster_name VARCHAR2(128) NOT NULL,
   datasource_id NUMBER(19) DEFAULT 0 NOT NULL,
   configs CLOB,
   create_at NUMBER(19) DEFAULT 0 NOT NULL,
@@ -905,7 +905,7 @@ CREATE TABLE chart_share (
   CONSTRAINT PK_chart_share PRIMARY KEY (id));
 
 CREATE INDEX idx_chart_share_create_at ON chart_share(create_at);
-CREATE INDEX idx_chart_share_cluster ON chart_share(cluster);
+CREATE INDEX idx_chart_share_cluster ON chart_share(cluster_name);
 
 CREATE TABLE artifact (
   artifact_name VARCHAR2(255) NOT NULL,
