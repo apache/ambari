@@ -35,6 +35,7 @@ import { kerberos_properties } from "../../data/configs/services/kerberos_proper
 import { get, isEmpty, isObject, cloneDeep, map } from "lodash";
 import { Alert, Button, Card, Form, Spinner } from "react-bootstrap";
 import Config from "../CommonConfigs/Config";
+import ServiceJavaRuntime from "./ServiceJavaRuntime";
 import {
   addTabNames,
   fetchComponentHostNamesByComponent,
@@ -1591,6 +1592,12 @@ export default function ServiceConfigs({
                 )}
               </Alert>
             )}
+            {stackName === "BIGTOP" && configGroup === "Default" && !isComparing &&
+              String(selectedVersion || defaultVersionNumber) === String(defaultVersionNumber) && (
+                <ServiceJavaRuntime key={runtimeKey + ":" + serviceName} cluster={clusterName}
+                  service={serviceName} editable={canModifyConfigs && isSubmitDisabled &&
+                    isAuthorized("CLUSTER.MODIFY_CONFIGS")} />
+              )}
             <Config
               configProperties={configProperties}
               setConfigProperties={setConfigProperties}

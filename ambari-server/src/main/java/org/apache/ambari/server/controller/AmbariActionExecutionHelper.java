@@ -142,6 +142,13 @@ public class AmbariActionExecutionHelper {
       }
     }
 
+    if ("jdk_yum_query".equals(actionRequest.getActionName()) || "jdk_yum_install".equals(actionRequest.getActionName())) {
+      if (StringUtils.isBlank(actionRequest.getClusterName())) {
+        throw new AmbariException("JDK actions require a cluster");
+      }
+      validateJdkTargets(actionRequest, resourceFilter, clusters.getCluster(actionRequest.getClusterName()).getHostNames());
+    }
+
     String targetService = "";
     String targetComponent = "";
 
@@ -229,6 +236,23 @@ public class AmbariActionExecutionHelper {
         throw new AmbariException("Action " + actionRequest.getActionName() + " requires explicit target host(s)" +
           " that is not provided.");
       }
+    }
+  }
+
+  static void validateJdkTargets(ExecuteActionRequest request, RequestResourceFilter filter,
+                                 Set<String> members) throws AmbariException {
+    if (filter == null || filter.getHostNames().isEmpty() || !members.containsAll(filter.getHostNames())
+        || StringUtils.isNotBlank(filter.getServiceName()) || StringUtils.isNotBlank(filter.getComponentName())
+        || new HashSet<>(filter.getHostNames()).size() != filter.getHostNames().size()) {
+      throw new AmbariException("Specify distinct target hosts belonging to the selected cluster");
+    }
+    Map<String, String> params = request.getParameters();
+    boolean install = "jdk_yum_install".equals(request.getActionName());
+    Set<String> allowed = install ? Set.of("HAS_RESOURCE_FILTERS", "jdk_major", "jdk_plan")
+        : Set.of("HAS_RESOURCE_FILTERS", "jdk_major");
+    if (!allowed.containsAll(params.keySet()) || !StringUtils.defaultString(params.get("jdk_major")).matches("8|11|17")
+        || (install && !StringUtils.defaultString(params.get("jdk_plan")).matches("[a-f0-9]{64}"))) {
+      throw new AmbariException("Invalid JDK action parameters");
     }
   }
 

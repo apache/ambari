@@ -54,6 +54,7 @@ export const AdminRouteGuard: React.FC<AdminRouteGuardProps> = ({ children }) =>
   
   // Check if user has any admin permissions (matching Ember.js complex check)
   const hasAnyAdminPermission = isAuthorized([
+    'HOST.ADD_DELETE_COMPONENTS',
     'CLUSTER.TOGGLE_KERBEROS',
     'SERVICE.SET_SERVICE_USERS_GROUPS',
     'CLUSTER.UPGRADE_DOWNGRADE_STACK',
