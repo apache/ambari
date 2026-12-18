@@ -81,7 +81,7 @@ public class UpgradeCatalog310Test {
     expectLastCall();
     dbAccessor.createIndex("idx_chart_share_create_at", UpgradeCatalog310.CHART_SHARE_TABLE, "create_at");
     expectLastCall();
-    dbAccessor.createIndex("idx_chart_share_cluster", UpgradeCatalog310.CHART_SHARE_TABLE, "cluster");
+    dbAccessor.createIndex("idx_chart_share_cluster", UpgradeCatalog310.CHART_SHARE_TABLE, "cluster_name");
     expectLastCall();
 
     replay(dbAccessor, injector);

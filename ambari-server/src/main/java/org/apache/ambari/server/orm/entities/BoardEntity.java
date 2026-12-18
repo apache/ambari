@@ -80,7 +80,7 @@ public class BoardEntity {
   @Column(name = "tags", nullable = false, length = 255)
   private String tags = "";
 
-  @Column(name = "public", nullable = false)
+  @Column(name = "is_public", nullable = false)
   private Integer publicFlag = 0;
 
   @Column(name = "built_in", nullable = false)

@@ -131,7 +131,7 @@ public class UpgradeCatalog310 extends AbstractUpgradeCatalog {
     columns.add(column("name", String.class, 191, null, false));
     columns.add(column("ident", String.class, 200, "", false));
     columns.add(column("tags", String.class, 255, "", false));
-    columns.add(column("public", Integer.class, null, 0, false));
+    columns.add(column("is_public", Integer.class, null, 0, false));
     columns.add(column("built_in", Integer.class, null, 0, false));
     columns.add(column("hide", Integer.class, null, 0, false));
     columns.add(column("create_at", Long.class, null, 0L, false));
@@ -167,14 +167,14 @@ public class UpgradeCatalog310 extends AbstractUpgradeCatalog {
 
     List<DBAccessor.DBColumnInfo> columns = new ArrayList<>();
     columns.add(column("id", Long.class, null, null, false));
-    columns.add(column("cluster", String.class, 128, "", false));
+    columns.add(column("cluster_name", String.class, 128, "", false));
     columns.add(column("datasource_id", Long.class, null, 0L, false));
     columns.add(column("configs", Clob.class, null, null, true));
     columns.add(column("create_at", Long.class, null, 0L, false));
     columns.add(column("create_by", String.class, 64, "", false));
     dbAccessor.createTable(CHART_SHARE_TABLE, columns, "id");
     dbAccessor.createIndex("idx_chart_share_create_at", CHART_SHARE_TABLE, "create_at");
-    dbAccessor.createIndex("idx_chart_share_cluster", CHART_SHARE_TABLE, "cluster");
+    dbAccessor.createIndex("idx_chart_share_cluster", CHART_SHARE_TABLE, "cluster_name");
   }
 
   protected void addMonitoringSequences() throws SQLException {
