@@ -26,7 +26,9 @@ import static org.easymock.EasyMock.newCapture;
 import static org.easymock.EasyMock.replay;
 import static org.easymock.EasyMock.verify;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 
+import java.sql.SQLException;
 import java.util.List;
 
 import org.apache.ambari.server.orm.DBAccessor;
@@ -162,6 +164,17 @@ public class UpgradeCatalog310Test {
     replay(dbAccessor, injector);
 
     catalog.widenConfigurationPropertyValue();
+
+    verify(dbAccessor);
+  }
+
+  @Test
+  public void testFailsWhenConfigurationPropertyValueInfoMissing() throws Exception {
+    expect(dbAccessor.getColumnInfo(UpgradeCatalog274.AMBARI_CONFIGURATION_TABLE,
+        UpgradeCatalog274.AMBARI_CONFIGURATION_PROPERTY_VALUE_COLUMN)).andReturn(null);
+    replay(dbAccessor, injector);
+
+    assertThrows(SQLException.class, () -> catalog.widenConfigurationPropertyValue());
 
     verify(dbAccessor);
   }
