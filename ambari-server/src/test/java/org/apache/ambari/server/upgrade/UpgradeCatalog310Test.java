@@ -18,15 +18,19 @@
 package org.apache.ambari.server.upgrade;
 
 import static org.easymock.EasyMock.anyObject;
+import static org.easymock.EasyMock.capture;
 import static org.easymock.EasyMock.eq;
 import static org.easymock.EasyMock.expect;
 import static org.easymock.EasyMock.expectLastCall;
+import static org.easymock.EasyMock.newCapture;
 import static org.easymock.EasyMock.replay;
 import static org.easymock.EasyMock.verify;
+import static org.junit.Assert.assertEquals;
 
 import java.util.List;
 
 import org.apache.ambari.server.orm.DBAccessor;
+import org.easymock.Capture;
 import org.easymock.EasyMockSupport;
 import org.junit.Before;
 import org.junit.Test;
@@ -127,6 +131,37 @@ public class UpgradeCatalog310Test {
     catalog.createBoardTable();
     catalog.createBoardPayloadTable();
     catalog.createChartShareTable();
+
+    verify(dbAccessor);
+  }
+
+  @Test
+  public void testWidensShortConfigurationPropertyValue() throws Exception {
+    expect(dbAccessor.getColumnInfo(UpgradeCatalog274.AMBARI_CONFIGURATION_TABLE,
+        UpgradeCatalog274.AMBARI_CONFIGURATION_PROPERTY_VALUE_COLUMN))
+        .andReturn(new DBAccessor.DBColumnInfo(UpgradeCatalog274.AMBARI_CONFIGURATION_PROPERTY_VALUE_COLUMN,
+            String.class, 2048));
+    Capture<DBAccessor.DBColumnInfo> column = newCapture();
+    dbAccessor.alterColumn(eq(UpgradeCatalog274.AMBARI_CONFIGURATION_TABLE), capture(column));
+    expectLastCall();
+    replay(dbAccessor, injector);
+
+    catalog.widenConfigurationPropertyValue();
+
+    verify(dbAccessor);
+    assertEquals(UpgradeCatalog274.AMBARI_CONFIGURATION_PROPERTY_VALUE_COLUMN, column.getValue().getName());
+    assertEquals(UpgradeCatalog274.AMBARI_CONFIGURATION_PROPERTY_VALUE_COLUMN_LEN, column.getValue().getLength());
+  }
+
+  @Test
+  public void testKeepsWideConfigurationPropertyValue() throws Exception {
+    expect(dbAccessor.getColumnInfo(UpgradeCatalog274.AMBARI_CONFIGURATION_TABLE,
+        UpgradeCatalog274.AMBARI_CONFIGURATION_PROPERTY_VALUE_COLUMN))
+        .andReturn(new DBAccessor.DBColumnInfo(UpgradeCatalog274.AMBARI_CONFIGURATION_PROPERTY_VALUE_COLUMN,
+            String.class, 4000));
+    replay(dbAccessor, injector);
+
+    catalog.widenConfigurationPropertyValue();
 
     verify(dbAccessor);
   }
