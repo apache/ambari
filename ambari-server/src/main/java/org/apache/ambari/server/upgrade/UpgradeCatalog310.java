@@ -116,10 +116,6 @@ public class UpgradeCatalog310 extends AbstractUpgradeCatalog {
         dbAccessor.addColumn(BOARD_TABLE,
             column("cluster_name", String.class, 255, BUILTIN_BOARD_CLUSTER, false));
       }
-      if (dbAccessor.tableHasColumn(BOARD_TABLE, "public")) {
-        dbAccessor.renameColumn(BOARD_TABLE, "public",
-            column("is_public", Integer.class, null, 0, false));
-      }
       dbAccessor.dropUniqueConstraint(BOARD_TABLE, OLD_BOARD_GROUP_NAME_CONSTRAINT, true);
       dbAccessor.dropUniqueConstraint(BOARD_TABLE, BOARD_CLUSTER_GROUP_NAME_CONSTRAINT, true);
       dbAccessor.addUniqueConstraint(BOARD_TABLE, BOARD_CLUSTER_GROUP_NAME_CONSTRAINT,
@@ -166,10 +162,6 @@ public class UpgradeCatalog310 extends AbstractUpgradeCatalog {
 
   protected void createChartShareTable() throws SQLException {
     if (dbAccessor.tableExists(CHART_SHARE_TABLE)) {
-      if (dbAccessor.tableHasColumn(CHART_SHARE_TABLE, "cluster")) {
-        dbAccessor.renameColumn(CHART_SHARE_TABLE, "cluster",
-            column("cluster_name", String.class, 128, "", false));
-      }
       return;
     }
 
