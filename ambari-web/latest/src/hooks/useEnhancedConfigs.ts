@@ -46,6 +46,7 @@ import useHostComponents from "../screens/ClusterWizard/hooks/useHostComponents"
 import { buildAddServiceRecommendationPayload } from "./addServiceRecommendationPayload";
 import type { RunWithStackAdvisorRequest } from "../screens/ClusterWizard/managedDependencyAdvisor";
 import { responseErrorMessage } from "../Utils/httpError";
+import { addRecommendedConfigProperty } from "./recommendedConfigProperty";
 
 export type EnhancedConfigRecommendationState = {
   pending: boolean;
@@ -138,7 +139,12 @@ function useEnhancedConfigs(
   checkpointConfigProperties?: (
     configProperties: ConfigPropertiesType,
   ) => Promise<unknown>,
+  // Services already installed on the cluster. Wizard children pass every in-scope
+  // service as installedServices (it also feeds the advisor request), so Add Service
+  // passes the real installed list here to decide which recommendations apply directly.
+  clusterInstalledServices?: string[],
 ) {
+  const alreadyInstalledServices = clusterInstalledServices ?? installedServices;
   const {
     cluster: { stack, versionNum, cluster_id: clusterId },
     services,
@@ -310,7 +316,7 @@ function useEnhancedConfigs(
     if (isAddServiceMode) {
       const stackProperty = property; // TODO: Should get from stack definition
       
-      if (!stackProperty || !stackProperty.serviceName || !installedServices?.includes(stackProperty.serviceName)) {
+      if (!stackProperty || !stackProperty.serviceName || !alreadyInstalledServices?.includes(stackProperty.serviceName)) {
         return true;
       }
       
@@ -324,7 +330,7 @@ function useEnhancedConfigs(
             return false;
           }
           
-          const isNewService = !installedServices?.includes(dependentServiceName);
+          const isNewService = !alreadyInstalledServices?.includes(dependentServiceName);
           return isNewService;
         });
         
@@ -616,6 +622,19 @@ function useEnhancedConfigs(
                 
                 if (isAllowed) {
                   updateConfigByRecommendation(property, formattedRecommendedValue);
+                  // Classic _updateConfigByRecommendation sets the value of every allowed property
+                  // except the config being edited and values the user overrode. Add Service keeps
+                  // installed-service changes as reviewable dependent recommendations, but the
+                  // services being added take the recommended value, e.g. Ranger's
+                  // ranger.jpa.jdbc.url follows admin-properties/db_host.
+                  const owningService = property.serviceName || serviceName;
+                  const isCurrentlyChanged = Boolean(currentlyChangedConfig)
+                    && `${currentlyChangedConfig?.name}_${currentlyChangedConfig?.fileName}`
+                      === `${propertyName}_${fileName || ""}`;
+                  const applyToNewService = controllerName === "addService"
+                    && !alreadyInstalledServices?.includes(owningService)
+                    && property.didUserOverrideValue !== true
+                    && !isCurrentlyChanged;
                   const existingRecommendation = recommededConfigsRef.current[propertyName + (fileName || "")];
                   const originalValue = existingRecommendation ? existingRecommendation.initialValue : property.previousValue;
                   if (!areValuesEquivalent(originalValue, formattedRecommendedValue)) {
@@ -630,7 +649,9 @@ function useEnhancedConfigs(
                       serviceDisplayName: serviceName||property.serviceName,
                       isChanged: true,
                       configGroup: "Default",
-                      saveRecommended: controllerName === "clusterCreation" || !isWizard(), // Auto-save for cluster creation and service configs, show as recommendation for add service
+                      // Auto-save for cluster creation, service configs, and services being added;
+                      // installed-service changes in Add Service stay reviewable recommendations.
+                      saveRecommended: controllerName === "clusterCreation" || !isWizard() || applyToNewService,
                       isEditable: property.isEditable !== false,
                       propertyDependsOn: property.propertyDependsOn || [],
                       propertyDependedBy: property.propertyDependedBy || [],
@@ -639,7 +660,7 @@ function useEnhancedConfigs(
                   
                   // Apply recommendations to field values for cluster creation and service dashboard configs
                   // Do this AFTER creating the recommendation entry to preserve original value
-                  if (controllerName === "clusterCreation" || !isWizard()) {
+                  if (controllerName === "clusterCreation" || !isWizard() || applyToNewService) {
                     property.value = formattedRecommendedValue;
                   }
                 }
@@ -681,7 +702,7 @@ function useEnhancedConfigs(
           const isAddServiceMode = controllerName === "addService";
           
           let shouldIncludeProperty = true;
-          if (isAddServiceMode && !isProxyUserProperty && !isTezHistoryLoggingProperty && targetServiceName && installedServices?.includes(targetServiceName)) {
+          if (isAddServiceMode && !isProxyUserProperty && !isTezHistoryLoggingProperty && targetServiceName && alreadyInstalledServices?.includes(targetServiceName)) {
             shouldIncludeProperty = false;
           }
           if (!isWizard()) {
@@ -689,6 +710,21 @@ function useEnhancedConfigs(
           }
           
           if (shouldIncludeProperty && allowUpdateProperty(propertyName, configType + ".xml", "Default", null, null)) {
+            // Like Ember's _createNewProperty: a recommended property the stack does not
+            // define (e.g. hadoop.proxyuser.*) must join the configs, or it is never deployed.
+            if (
+              targetServiceName
+              && targetServiceName !== "MISC"
+              && !deletedProperties.has(`${propertyName}_${configType}`)
+            ) {
+              addRecommendedConfigProperty(
+                configProperties,
+                targetServiceName,
+                configType,
+                propertyName,
+                recommendedValue,
+              );
+            }
             recommededConfigsRef.current[propertyName + configType + ".xml"] = {
               propertyName: propertyName,
               recommendedValue: recommendedValue,
@@ -779,7 +815,7 @@ function useEnhancedConfigs(
     recommededConfigsRef.current = filteredRecommendations;
   }
   
-  const onValueUpdate = useDebounce(
+  const debouncedValueUpdate = useDebounce(
     async (config: PropertyType, configProperties: ConfigPropertiesType) => {
       if (
         config.isVisible === false ||
@@ -824,7 +860,6 @@ function useEnhancedConfigs(
       });
       recommededConfigsRef.current = filteredRecommendations;
 
-      set(config, "didUserOverrideValue", true);
       const configType = config.type || getConfigTagFromFileName(config.fileName || "");
       const old = config.oldValue;
       set(config, "oldValue", config.value);
@@ -852,6 +887,17 @@ function useEnhancedConfigs(
       }
     },
     800
+  );
+
+  // Mark the manual edit synchronously, as Classic's ValueObserver does. The debounced run
+  // above is cancelled when another field changes within its window, so the flag must not
+  // depend on it: Add Service auto-apply would otherwise overwrite the user's value.
+  const onValueUpdate = useCallback(
+    (config: PropertyType, configProperties: ConfigPropertiesType) => {
+      set(config, "didUserOverrideValue", true);
+      debouncedValueUpdate(config, configProperties);
+    },
+    [debouncedValueUpdate],
   );
 
   function getComponentsBlueprint() {
