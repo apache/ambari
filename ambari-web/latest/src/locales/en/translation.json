@@ -1,5 +1,19 @@
 
 {
+  "serviceJdk": {
+    "title": "Service JDK",
+    "help": "Choose a JDK reported by the target hosts. Check service compatibility before saving. Component settings take priority. Restart affected components to apply changes.",
+    "scope": "Service or component",
+    "inherit": "Inherit",
+    "default": "Cluster default",
+    "save": "Save JDK selection",
+    "present": "Reported installed",
+    "unknown": "Missing or unverified",
+    "refresh": "Reload and discard changes",
+    "error": "Could not load or save Java settings. Check the configuration and try again.",
+    "conflict": "Configuration changed. Reload before saving.",
+    "saved": "Saved. Restart affected components to apply the selection."
+  },
   "chartLegend": {"label":"Series","visible":"Showing {{shown}} / {{total}} series","help":"Click a name to show or hide that series. Only isolates it; collection continues.","showSeries":"Show series: {{name}}","hideSeries":"Hide series: {{name}}","onlySeries":"Show only: {{name}}","only":"Only","showAll":"Show all","allHidden":"All series are hidden"},
   "hostAlertBadge": { "description": "View alerts for {{host}}: {{critical}} critical, {{warning}} warning" },
   "workspaceNav": {"return":"Return to workspace","restorePage":"Restore the page you left"},

@@ -1,4 +1,18 @@
 {
+  "serviceJdk": {
+    "title": "服务 JDK",
+    "help": "请选择目标主机上报的 JDK。保存前请确认服务兼容性。组件设置优先，重启受影响的组件后生效。",
+    "scope": "服务或组件",
+    "inherit": "继承",
+    "default": "集群默认",
+    "save": "保存 JDK 选择",
+    "present": "已上报安装",
+    "unknown": "缺失或未确认",
+    "refresh": "重新加载并放弃更改",
+    "error": "无法读取或保存 Java 设置，请检查配置后重试。",
+    "conflict": "配置已变化，请重新加载后再保存。",
+    "saved": "已保存，重启受影响的组件后生效。"
+  },
   "chartLegend": {"label":"序列","visible":"显示 {{shown}} / {{total}} 条序列","help":"点击名称显示或隐藏该序列；仅看只显示这一条。采集会继续。","showSeries":"显示序列：{{name}}","hideSeries":"隐藏序列：{{name}}","onlySeries":"仅显示：{{name}}","only":"仅看","showAll":"全部显示","allHidden":"所有序列均已隐藏"},
   "hostAlertBadge": { "description": "查看 {{host}} 的告警：{{critical}} 个严重，{{warning}} 个警告" },
   "workspaceNav": {"return":"返回工作区","restorePage":"返回离开前的集群页面"},
