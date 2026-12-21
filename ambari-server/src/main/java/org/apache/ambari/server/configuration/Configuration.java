@@ -2468,7 +2468,7 @@ public class Configuration {
    * larger this queue is, the less likely it will be to create more threads
    * beyond the core size.
    */
-  @Markdown(description = "The number of queued requests allowed for JMX and REST metrics before discarding old requests which have not been fullfilled.")
+  @Markdown(description = "The number of queued requests allowed for JMX and REST metrics before discarding old requests which have not been fulfilled.")
   public static final ConfigurationProperty<Integer> METRIC_RETRIEVAL_SERVICE_THREADPOOL_WORKER_QUEUE_SIZE = new ConfigurationProperty<>(
       "server.metrics.retrieval-service.threadpool.worker.size",
       10 * METRIC_RETRIEVAL_SERVICE_THREADPOOL_MAX_SIZE.getDefaultValue());
