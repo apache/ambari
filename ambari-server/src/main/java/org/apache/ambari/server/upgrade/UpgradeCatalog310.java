@@ -67,6 +67,7 @@ public class UpgradeCatalog310 extends AbstractUpgradeCatalog {
     createChartShareTable();
     addMonitoringSequences();
     createMpackRecordTable();
+    widenConfigurationPropertyValue();
   }
 
   @Override
@@ -195,6 +196,20 @@ public class UpgradeCatalog310 extends AbstractUpgradeCatalog {
     columns.add(column("payload", Clob.class, null, null, false));
     dbAccessor.createTable("mpack_record", columns, "record_id");
     dbAccessor.createIndex("idx_mpack_record_kind", "mpack_record", "record_kind");
+  }
+
+  protected void widenConfigurationPropertyValue() throws SQLException {
+    DBAccessor.DBColumnInfo propertyColumn = dbAccessor.getColumnInfo(
+        UpgradeCatalog274.AMBARI_CONFIGURATION_TABLE, UpgradeCatalog274.AMBARI_CONFIGURATION_PROPERTY_VALUE_COLUMN);
+    if (propertyColumn == null) {
+      throw new SQLException(String.format("Unable to read column info for %s.%s",
+          UpgradeCatalog274.AMBARI_CONFIGURATION_TABLE, UpgradeCatalog274.AMBARI_CONFIGURATION_PROPERTY_VALUE_COLUMN));
+    }
+    if (propertyColumn.getType() != null
+        && propertyColumn.getLength() < UpgradeCatalog274.AMBARI_CONFIGURATION_PROPERTY_VALUE_COLUMN_LEN) {
+      propertyColumn.setLength(UpgradeCatalog274.AMBARI_CONFIGURATION_PROPERTY_VALUE_COLUMN_LEN);
+      dbAccessor.alterColumn(UpgradeCatalog274.AMBARI_CONFIGURATION_TABLE, propertyColumn);
+    }
   }
 
   private DBAccessor.DBColumnInfo column(String name, Class<?> type, Integer length,
