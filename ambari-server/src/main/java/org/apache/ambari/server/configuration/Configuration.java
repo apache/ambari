@@ -335,7 +335,7 @@ public class Configuration {
   public static final int MINIMUM_PASSWORD_HISTORY_LIMIT = 1;
 
   @Markdown(
-          description = "Interval for heartbeat presence checks.",
+          description = "Interval between heartbeat checks, in milliseconds. A host is marked as heartbeat lost if no heartbeat is received for twice this interval.",
           examples = {"60000","600000"} )
   public static final ConfigurationProperty<Integer> HEARTBEAT_MONITORING_INTERVAL = new ConfigurationProperty<>(
           "heartbeat.monitoring.interval",60000);
