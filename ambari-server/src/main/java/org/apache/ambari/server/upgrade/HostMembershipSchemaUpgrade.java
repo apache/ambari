@@ -38,11 +38,11 @@ import com.google.inject.Singleton;
  */
 @Singleton
 public class HostMembershipSchemaUpgrade {
-  static final String TABLE_NAME = "clusterhostmapping";
+  static final String TABLE_NAME = "ClusterHostMapping";
   static final String HOST_ID_COLUMN = "host_id";
   static final String UNIQUE_CONSTRAINT = "UQ_clusterhostmapping_host_id";
   static final String DUPLICATE_QUERY =
-      "SELECT host_id, COUNT(*) FROM clusterhostmapping GROUP BY host_id HAVING COUNT(*) > 1 ORDER BY host_id";
+      "SELECT host_id, COUNT(*) FROM " + TABLE_NAME + " GROUP BY host_id HAVING COUNT(*) > 1 ORDER BY host_id";
 
   private static final int MAX_REPORTED_DUPLICATES = 20;
 

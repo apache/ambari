@@ -23,11 +23,14 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
+import jakarta.persistence.JoinTable;
+
 import org.apache.ambari.server.AmbariException;
 import org.apache.ambari.server.H2DatabaseCleaner;
 import org.apache.ambari.server.orm.DBAccessor;
 import org.apache.ambari.server.orm.GuiceJpaInitializer;
 import org.apache.ambari.server.orm.InMemoryDefaultTestModule;
+import org.apache.ambari.server.orm.entities.HostEntity;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -92,5 +95,11 @@ public class HostMembershipSchemaUpgradeTest {
       Assert.assertTrue(resultSet.next());
       Assert.assertEquals(2, resultSet.getInt(1));
     }
+  }
+
+  @Test
+  public void testTableNameMatchesEntityMapping() throws Exception {
+    JoinTable joinTable = HostEntity.class.getDeclaredField("clusterEntities").getAnnotation(JoinTable.class);
+    Assert.assertEquals(joinTable.name(), HostMembershipSchemaUpgrade.TABLE_NAME);
   }
 }

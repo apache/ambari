@@ -18,9 +18,12 @@
 
 package org.apache.ambari.server.orm;
 
+import static org.easymock.EasyMock.createMockBuilder;
 import static org.easymock.EasyMock.createNiceMock;
 import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.replay;
 import static org.easymock.EasyMock.reset;
+import static org.easymock.EasyMock.verify;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -921,6 +924,26 @@ public class DBAccessorImplTest {
     expect(platform.convertToDatabaseType(value)).andReturn(value).anyTimes();
     reset(platform);
     assertEquals("123", DBAccessorImpl.escapeParameter(value, platform));
+  }
+
+  @Test
+  public void testAddUniqueConstraintUsesStoredTableNameCase() throws Exception {
+    DatabaseMetaData metaData = createNiceMock(DatabaseMetaData.class);
+    expect(metaData.storesLowerCaseIdentifiers()).andReturn(true).anyTimes();
+
+    DBAccessorImpl accessor = createMockBuilder(DBAccessorImpl.class)
+        .addMockedMethod("getDatabaseMetaData")
+        .addMockedMethod("tableHasConstraint", String.class, String.class)
+        .addMockedMethod("tableHasColumn", String.class, String[].class)
+        .addMockedMethod("executeQuery", String.class)
+        .createMock();
+    expect(accessor.getDatabaseMetaData()).andReturn(metaData).anyTimes();
+    expect(accessor.tableHasConstraint("clusterhostmapping", "UQ_clusterhostmapping_host_id")).andReturn(true);
+    replay(metaData, accessor);
+
+    accessor.addUniqueConstraint("ClusterHostMapping", "UQ_clusterhostmapping_host_id", "host_id");
+
+    verify(accessor);
   }
 
 }

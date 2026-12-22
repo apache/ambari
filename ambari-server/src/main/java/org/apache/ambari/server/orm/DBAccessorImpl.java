@@ -607,7 +607,7 @@ public class DBAccessorImpl implements DBAccessor {
   @Override
   public void addUniqueConstraint(String tableName, String constraintName, String... columnNames)
           throws SQLException {
-    if (!tableHasConstraint(tableName, constraintName) && tableHasColumn(tableName, columnNames)) {
+    if (!tableHasConstraint(convertObjectName(tableName), constraintName) && tableHasColumn(tableName, columnNames)) {
       String query = dbmsHelper.getAddUniqueConstraintStatement(tableName, constraintName, columnNames);
       try {
         executeQuery(query);
