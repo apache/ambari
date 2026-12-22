@@ -946,4 +946,32 @@ public class DBAccessorImplTest {
     verify(accessor);
   }
 
+  @Test
+  public void testConstraintSchemaNameUsesConfiguredPostgresSchema() throws Exception {
+    assertEquals("ops", constraintSchemaName(DBAccessor.DbType.POSTGRES, "ops"));
+  }
+
+  @Test
+  public void testConstraintSchemaNameFallsBackToCatalog() throws Exception {
+    assertEquals("ambari", constraintSchemaName(DBAccessor.DbType.POSTGRES, ""));
+    assertEquals("ambari", constraintSchemaName(DBAccessor.DbType.MYSQL, "ambari_schema"));
+  }
+
+  private String constraintSchemaName(DBAccessor.DbType dbType, String dbSchema) throws Exception {
+    Connection connection = createNiceMock(Connection.class);
+    expect(connection.getCatalog()).andReturn("ambari").anyTimes();
+
+    DBAccessorImpl accessor = createMockBuilder(DBAccessorImpl.class)
+        .addMockedMethod("getDbType")
+        .addMockedMethod("getDbSchema")
+        .addMockedMethod("getConnection")
+        .createMock();
+    expect(accessor.getDbType()).andReturn(dbType).anyTimes();
+    expect(accessor.getDbSchema()).andReturn(dbSchema).anyTimes();
+    expect(accessor.getConnection()).andReturn(connection).anyTimes();
+    replay(connection, accessor);
+
+    return accessor.getConstraintSchemaName();
+  }
+
 }
