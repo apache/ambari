@@ -32,6 +32,7 @@ import static org.junit.Assert.fail;
 import static org.junit.matchers.JUnitMatchers.containsString;
 
 import java.io.ByteArrayInputStream;
+import java.lang.reflect.Field;
 import java.sql.Clob;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
@@ -50,6 +51,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.ambari.server.H2DatabaseCleaner;
 import org.apache.ambari.server.orm.DBAccessor.DBColumnInfo;
+import org.apache.ambari.server.orm.helpers.dbms.DbmsHelper;
+import org.apache.ambari.server.orm.helpers.dbms.MySqlHelper;
+import org.apache.ambari.server.orm.helpers.dbms.PostgresHelper;
 import org.apache.ambari.server.state.State;
 import org.eclipse.persistence.platform.database.DatabasePlatform;
 import org.eclipse.persistence.sessions.DatabaseSession;
@@ -944,6 +948,51 @@ public class DBAccessorImplTest {
     accessor.addUniqueConstraint("ClusterHostMapping", "UQ_clusterhostmapping_host_id", "host_id");
 
     verify(accessor);
+  }
+
+  @Test
+  public void testTableConstraintsLookupUsesOnlyConfiguredPostgresSchema() throws Exception {
+    DatabasePlatform platform = createNiceMock(DatabasePlatform.class);
+    String query = tableConstraintsStatement(new PostgresHelper(platform), "ops");
+
+    assertTrue(query, query.contains("namespace.nspname='ops'"));
+    assertFalse(query, query.contains("'public'"));
+    assertTrue(query, query.contains("class.relname='clusterhostmapping'"));
+  }
+
+  @Test
+  public void testTableConstraintsLookupWithoutPostgresSchemaUsesCatalogAndPublic() throws Exception {
+    DatabasePlatform platform = createNiceMock(DatabasePlatform.class);
+    String query = tableConstraintsStatement(new PostgresHelper(platform), "");
+
+    assertTrue(query, query.contains("namespace.nspname='ambari' or namespace.nspname='public'"));
+  }
+
+  @Test
+  public void testTableConstraintsLookupOnMySqlUsesCatalog() throws Exception {
+    DatabasePlatform platform = createNiceMock(DatabasePlatform.class);
+    String query = tableConstraintsStatement(new MySqlHelper(platform), "ambari_schema");
+
+    assertTrue(query, query.contains("TABLE_SCHEMA = \"ambari\""));
+  }
+
+  private String tableConstraintsStatement(DbmsHelper helper, String dbSchema) throws Exception {
+    Connection connection = createNiceMock(Connection.class);
+    expect(connection.getCatalog()).andReturn("ambari").anyTimes();
+
+    DBAccessorImpl accessor = createMockBuilder(DBAccessorImpl.class)
+        .addMockedMethod("getDbSchema")
+        .addMockedMethod("getConnection")
+        .createMock();
+    expect(accessor.getDbSchema()).andReturn(dbSchema).anyTimes();
+    expect(accessor.getConnection()).andReturn(connection).anyTimes();
+    replay(connection, accessor);
+
+    Field helperField = DBAccessorImpl.class.getDeclaredField("dbmsHelper");
+    helperField.setAccessible(true);
+    helperField.set(accessor, helper);
+
+    return accessor.getTableConstraintsStatement("clusterhostmapping");
   }
 
 }

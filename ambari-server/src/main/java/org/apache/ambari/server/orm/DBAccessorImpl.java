@@ -580,7 +580,7 @@ public class DBAccessorImpl implements DBAccessor {
 
   public boolean tableHasConstraint(String tableName, String constraintName) throws SQLException {
     // this kind of request is well lower level as we querying system tables, due that we need for some the name of catalog.
-    String query = dbmsHelper.getTableConstraintsStatement(connection.getCatalog(), tableName);
+    String query = getTableConstraintsStatement(tableName);
     Statement statement = null;
     ResultSet rs = null;
     try {
@@ -602,6 +602,17 @@ public class DBAccessorImpl implements DBAccessor {
       }
     }
     return false;
+  }
+
+  /**
+   * PostgreSQL keeps constraints per schema, so when server.jdbc.postgres.schema is set,
+   * look only in that schema. Otherwise use the catalog of the connection.
+   */
+  protected String getTableConstraintsStatement(String tableName) throws SQLException {
+    if (dbmsHelper instanceof PostgresHelper postgresHelper && StringUtils.isNotEmpty(getDbSchema())) {
+      return postgresHelper.writeGetSchemaTableConstraints(getDbSchema(), tableName);
+    }
+    return dbmsHelper.getTableConstraintsStatement(getConnection().getCatalog(), tableName);
   }
 
   @Override
