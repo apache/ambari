@@ -82,6 +82,18 @@ public class PostgresHelper extends GenericDbmsHelper {
 
   @Override
   public String writeGetTableConstraints(String databaseName, String tableName) {
+    return writeGetTableConstraintsWhere(tableName,
+        "(namespace.nspname='" + databaseName + "' or namespace.nspname='public')");
+  }
+
+  /**
+   * Gets the statement that lists the constraints of a table in the given schema only.
+   */
+  public String writeGetSchemaTableConstraints(String schemaName, String tableName) {
+    return writeGetTableConstraintsWhere(tableName, "namespace.nspname='" + schemaName + "'");
+  }
+
+  private String writeGetTableConstraintsWhere(String tableName, String namespaceFilter) {
     // pg_class: http://www.postgresql.org/docs/9.4/static/catalog-pg-class.html
     // pg_constraint: http://www.postgresql.org/docs/9.4/static/catalog-pg-constraint.html
     // pg_namespace: http://www.postgresql.org/docs/9.4/static/catalog-pg-namespace.html
@@ -94,8 +106,8 @@ public class PostgresHelper extends GenericDbmsHelper {
         .append("on namespace.oid = c.connamespace ")
       .append("JOIN pg_catalog.pg_class as class ")
         .append("on class.oid = c.conrelid ")
-      .append("where (namespace.nspname='").append(databaseName).append("' or namespace.nspname='public')")
-      .append("and class.relname='").append(tableName).append("'");
+      .append("where ").append(namespaceFilter)
+      .append(" and class.relname='").append(tableName).append("'");
 
     return statement.toString();
   }
