@@ -17,12 +17,32 @@
  */
 package org.apache.ambari.server.agent;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.google.gson.annotations.SerializedName;
 
 /**
  * Agent environment data.
  */
+@JsonIgnoreProperties("installedJdks")
 public class AgentEnv {
+  /** Absent for agents without inventory support. An empty report is distinct. */
+  private InstalledJdk[] jdkInventory;
+
+  public InstalledJdk[] getJdkInventory() {
+    return jdkInventory == null ? null : jdkInventory.clone();
+  }
+
+  public void setJdkInventory(InstalledJdk[] installations) {
+    jdkInventory = installations == null ? null : installations.clone();
+  }
+
+  public static class InstalledJdk {
+    public String home;
+    public Integer major;
+    public String version;
+    public String vendor;
+  }
+
   private String[] resourceProtocols = new String[0];
 
   public String[] getResourceProtocols() {

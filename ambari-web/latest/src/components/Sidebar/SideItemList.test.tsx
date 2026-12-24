@@ -113,3 +113,15 @@ describe("Monitoring sidebar permissions", () => {
     expect(monitoringItem()).toBeUndefined();
   });
 });
+
+describe("JDK management access", () => {
+  it("requires host management independently of unrelated admin permissions", () => {
+    const hasEntry = (permission: string) => {
+      const allowed = (keys: string) => keys.split(",").some(key => key.trim() === permission);
+      return getSideItemList(allowed, allowed, {})
+        .some(item => item.children.some(child => child.path === "/main/admin/jdks"));
+    };
+    expect(hasEntry("HOST.ADD_DELETE_COMPONENTS")).toBe(true);
+    expect(hasEntry("CLUSTER.VIEW_STACK_DETAILS")).toBe(false);
+  });
+});
