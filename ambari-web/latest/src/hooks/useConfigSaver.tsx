@@ -527,16 +527,14 @@ export const useConfigSaver = (
 
     // Prepare the configs specifically for this config group
     const configsForGroup = overriddenConfigs.map(config => {
-      // Create a modified copy of the config for the group
+      const override = config.overrideValues.find(
+        (ov: any) => ov.groupName === selectedConfigGroup
+      );
       return {
         ...config,
-        // For non-default groups, we need to use the override value for this specific group
-        value: (config.overrideValues || []).find(
-          (ov: any) => ov.groupName === selectedConfigGroup
-        )?.value ?? config.value,
-        final: (config.overrideValues || []).find(
-          (ov: any) => ov.groupName === selectedConfigGroup
-        )?.final ?? "false"
+        // A null override removes the key. Do not copy the default back into the group.
+        value: override.value,
+        final: override.final ?? "false"
       };
     });
 
