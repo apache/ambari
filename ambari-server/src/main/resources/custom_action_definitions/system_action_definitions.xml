@@ -20,6 +20,28 @@
 
 <actionDefinitions>
   <actionDefinition>
+    <actionName>jdk_query</actionName>
+    <actionType>SYSTEM</actionType>
+    <inputs>jdk_major, [jdk_provider]</inputs>
+    <targetService/>
+    <targetComponent/>
+    <defaultTimeout>180</defaultTimeout>
+    <description>List enabled providers and versions or preview a JDK installation</description>
+    <targetType>SPECIFIC</targetType>
+    <permissions>HOST.ADD_DELETE_COMPONENTS</permissions>
+  </actionDefinition>
+  <actionDefinition>
+    <actionName>jdk_install</actionName>
+    <actionType>SYSTEM</actionType>
+    <inputs>jdk_major, jdk_provider, jdk_plan</inputs>
+    <targetService/>
+    <targetComponent/>
+    <defaultTimeout>1200</defaultTimeout>
+    <description>Install the approved JDK transaction</description>
+    <targetType>SPECIFIC</targetType>
+    <permissions>HOST.ADD_DELETE_COMPONENTS</permissions>
+  </actionDefinition>
+  <actionDefinition>
     <actionName>check_host</actionName>
     <actionType>SYSTEM</actionType>
     <inputs/>
