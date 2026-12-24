@@ -1,4 +1,30 @@
 {
+  "jdkManagement": {
+    "title": "JDK 管理",
+    "refresh": "刷新清单",
+    "loading": "正在读取主机清单…",
+    "loadError": "无法加载主机，请刷新清单重试。",
+    "empty": "集群中尚无主机。",
+    "distribution": "各 JDK 主版本的在线主机数",
+    "host": "主机",
+    "inventory": "已安装的 JDK 和路径",
+    "offline": "未收到心跳",
+    "unknown": "未上报",
+    "none": "未发现 JDK"
+  },
+  "serviceJdk": {
+    "groupDefault": "沿用默认配置组的设置",
+    "ambiguous": "多个组件名称与该 JDK 属性匹配，请检查 Stack 元数据。",
+    "paths": "目标主机没有共同的 JDK 路径。请按安装路径划分配置组。",
+    "pairError": "请同时选择 JDK 路径和主版本，或将两项都设为继承。",
+    "title": "服务 JDK",
+    "help": "请选择所有目标主机均已安装的兼容版本。随服务配置保存后，重启受影响的角色。",
+    "inherit": "继承服务默认值",
+    "default": "沿用原配置",
+    "unknown": "以下主机缺少或无法确认该版本",
+    "refresh": "刷新主机清单",
+    "error": "无法获取主机清单。"
+  },
   "chartLegend": {"label":"序列","visible":"显示 {{shown}} / {{total}} 条序列","help":"点击名称显示或隐藏该序列；仅看只显示这一条。采集会继续。","showSeries":"显示序列：{{name}}","hideSeries":"隐藏序列：{{name}}","onlySeries":"仅显示：{{name}}","only":"仅看","showAll":"全部显示","allHidden":"所有序列均已隐藏"},
   "hostAlertBadge": { "description": "查看 {{host}} 的告警：{{critical}} 个严重，{{warning}} 个警告" },
   "workspaceNav": {"return":"返回工作区","restorePage":"返回离开前的集群页面"},

@@ -1,5 +1,31 @@
 
 {
+  "jdkManagement": {
+    "title": "JDK Management",
+    "refresh": "Refresh inventory",
+    "loading": "Loading host inventory…",
+    "loadError": "Cannot load hosts. Refresh inventory to retry.",
+    "empty": "No hosts in this cluster.",
+    "distribution": "Online hosts by JDK major version",
+    "host": "Host",
+    "inventory": "Installed JDKs and paths",
+    "offline": "No heartbeat",
+    "unknown": "Not reported",
+    "none": "No JDK detected"
+  },
+  "serviceJdk": {
+    "groupDefault": "Use the default group setting",
+    "ambiguous": "Multiple component names match this JDK property. Check the stack metadata.",
+    "paths": "No common JDK path. Use a configuration group for each installation path.",
+    "pairError": "Choose both a JDK path and major version, or inherit both.",
+    "title": "Service JDK",
+    "help": "Choose a compatible installation available on every target host. Save with the service configuration, then restart affected roles.",
+    "inherit": "Use service default",
+    "default": "Use existing configuration",
+    "unknown": "Missing or unverified on",
+    "refresh": "Refresh host inventory",
+    "error": "Could not load host inventory."
+  },
   "chartLegend": {"label":"Series","visible":"Showing {{shown}} / {{total}} series","help":"Click a name to show or hide that series. Only isolates it; collection continues.","showSeries":"Show series: {{name}}","hideSeries":"Hide series: {{name}}","onlySeries":"Show only: {{name}}","only":"Only","showAll":"Show all","allHidden":"All series are hidden"},
   "hostAlertBadge": { "description": "View alerts for {{host}}: {{critical}} critical, {{warning}} warning" },
   "workspaceNav": {"return":"Return to workspace","restorePage":"Restore the page you left"},

@@ -127,7 +127,16 @@ class TestRegistration(TestCase):
     from ambari_agent.Register import Register
 
     register = Register(config)
-    data = register.build()
+    config.set("agent", "java_home_paths", "/opt/jdk-11:/opt/jdk-17")
+    inventory = [
+      {"home": "/opt/jdk-11", "major": 11, "version": "11.0.23", "vendor": "Eclipse Adoptium"},
+      {"home": "/opt/jdk-17", "major": 17},
+    ]
+    # Keep registration independent of host installations and the global open mock.
+    with patch("ambari_agent.HostInfo.installed_jdks", return_value=inventory) as discover:
+      data = register.build()
+    discover.assert_called_once_with(extra=["/opt/jdk-11", "/opt/jdk-17"])
+    self.assertEqual(inventory, data["agentEnv"]["jdkInventory"])
     self.assertEqual(
       len(data["hardwareProfile"]) > 0, True, "hardwareProfile should contain content"
     )

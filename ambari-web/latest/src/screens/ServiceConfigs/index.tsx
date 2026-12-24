@@ -35,6 +35,9 @@ import { kerberos_properties } from "../../data/configs/services/kerberos_proper
 import { get, isEmpty, isObject, cloneDeep, map } from "lodash";
 import { Alert, Button, Card, Form, Spinner } from "react-bootstrap";
 import Config from "../CommonConfigs/Config";
+import JdkSelector from "./ServiceJavaRuntime";
+import { getJdkScopes, validJdkPairs } from "./jdkSelection";
+import { useTranslation } from "react-i18next";
 import {
   addTabNames,
   fetchComponentHostNamesByComponent,
@@ -106,6 +109,7 @@ export default function ServiceConfigs({
 
   // Authorization hooks - implementing Ember.js App.isAuthorized patterns
   const { isAuthorized } = useAuthorizationPolicy();
+  const { t: translateJdk } = useTranslation();
 
   // Check SERVICE.MODIFY_CONFIGS authorization like in Ember.js ui/app/controllers/main/service/info/configs.js
   const canModifyConfigs = isAuthorized('SERVICE.MODIFY_CONFIGS');
@@ -1299,6 +1303,13 @@ export default function ServiceConfigs({
     // Hide component configs based on availability (following Ember.js logic)
     updatedConfigProperties = hideComponentConfigsBasedOnAvailability(updatedConfigProperties, allServiceModels);
     
+    // The selector edits each pair together. Keep both fields in the normal save payload.
+    if (selectedVersion === defaultVersionNumber) {
+      for (const { home, major } of getJdkScopes(updatedConfigProperties, serviceName)) {
+        home.isHidden = true;
+        if (major) major.isHidden = true;
+      }
+    }
     updatedConfigProperties = validateAllProperties(updatedConfigProperties);
 
     setConfigProperties(updatedConfigProperties);
@@ -1477,7 +1488,12 @@ export default function ServiceConfigs({
     );
   }
 
+  const jdkScopes = !isComparing && selectedVersion === defaultVersionNumber
+    ? getJdkScopes(configProperties, serviceName) : [];
+  const invalidJdk = !validJdkPairs(jdkScopes, configGroup);
+
   async function saveConfigs() {
+    if (invalidJdk) return false;
     // Disable submit immediately to prevent double-submission while the async save is in flight.
     setIsSubmitDisabled(true);
     const saved = await saveStepConfigs();
@@ -1591,6 +1607,11 @@ export default function ServiceConfigs({
                 )}
               </Alert>
             )}
+            {jdkScopes.length > 0 && (
+              <JdkSelector key={runtimeKey + ":" + serviceName} cluster={clusterName}
+                service={serviceName} editable={canModifyConfigs} scopes={jdkScopes}
+                group={configGroup} groups={configGroupsData} update={setConfigProperties} />
+            )}
             <Config
               configProperties={configProperties}
               setConfigProperties={setConfigProperties}
@@ -1607,6 +1628,7 @@ export default function ServiceConfigs({
                 (service) => service.ServiceInfo.service_name
               )}
             />
+            {invalidJdk && <p role="alert">{translateJdk("serviceJdk.pairError")}</p>}
             <div className="p-3 d-flex justify-content-end">
               <Button
                 className="mx-1"
@@ -1632,7 +1654,7 @@ export default function ServiceConfigs({
               >
                 <Button
                   variant="outline-primary"
-                  disabled={isSubmitDisabled || isPending || !canModifyConfigs}
+                  disabled={invalidJdk || isSubmitDisabled || isPending || !canModifyConfigs}
                   onClick={() => setShowSaveConfigModal(true)}
                 >
                   SAVE

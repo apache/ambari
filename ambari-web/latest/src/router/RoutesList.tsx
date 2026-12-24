@@ -41,6 +41,7 @@ import { Hosts } from "../screens/Hosts";
 import Alerts from "../screens/Alerts/Alerts";
 import AlertDefinitionDetails from "../screens/Alerts/AlertDefinitionDetails";
 import AlertDefinitionWizard from "../screens/Alerts/AlertDefinitionWizard";
+import JdkManagement from "../screens/JdkManagement";
 import ServiceAutoStart from "../screens/ServiceAutoStart";
 import ServiceAccounts from "../screens/ServiceAccounts";
 import EnableKerberos from "../screens/KerberosWizard/EnableKerberos";
@@ -426,6 +427,14 @@ const RoutesList: RouteObject[] = [
                         redirectTo="/main/dashboard/metrics"
                       >
                         <StackAndVersions />
+                      </ProtectedRoute>
+                    ),
+                  },
+                  {
+                    path: "jdks",
+                    element: (
+                      <ProtectedRoute requireAuthorization="HOST.ADD_DELETE_COMPONENTS" redirectTo="/main/dashboard/metrics">
+                        <JdkManagement />
                       </ProtectedRoute>
                     ),
                   },
