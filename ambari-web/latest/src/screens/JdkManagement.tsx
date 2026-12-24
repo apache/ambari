@@ -16,12 +16,13 @@
  * limitations under the License.
  */
 
-import { useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppContext } from "../store/context";
 import { ambariApi } from "../api/config/axiosConfig";
 import { apiPathSegment } from "../api/apiPath";
 import { hasHeartbeat, readInstalledJdks } from "../api/jdkInventory";
+import { useJdkActions } from "./useJdkActions";
 
 type Host = {
   host_name: string;
@@ -39,6 +40,8 @@ function Inventory({ cluster }: { cluster: string }) {
   const [hosts, setHosts] = useState<Host[]>();
   const [failed, setFailed] = useState(false);
   const [revision, refresh] = useState(0);
+  const reload = useCallback(() => refresh(n => n + 1), []);
+  const actions = useJdkActions(cluster, reload);
   useEffect(() => {
     let active = true;
     setFailed(false);
@@ -65,25 +68,76 @@ function Inventory({ cluster }: { cluster: string }) {
   return <section className="card p-3">
     <div className="d-flex justify-content-between align-items-center">
       <h3>{t("title")}</h3>
-      <button className="btn btn-outline-secondary" disabled={!hosts && !failed}
-        onClick={() => refresh(n => n + 1)}>{t("refresh")}</button>
+      <button className="btn btn-outline-secondary" disabled={actions.busy || (!hosts && !failed)}
+        onClick={() => { actions.select([]); reload(); }}>{t("refresh")}</button>
     </div>
     {failed ? <p role="alert">{t("loadError")}</p> : !hosts ? <p role="status">{t("loading")}</p> :
       !rows.length ? <p>{t("empty")}</p> : <>
         <p>{t("distribution")} {Array.from(counts).sort(([a], [b]) => a - b)
           .map(([major, count]) => "JDK " + major + " × " + count).join(" · ") || "—"}</p>
+        <p>{t("hint")}</p>
+        <fieldset disabled={actions.busy} className="d-flex flex-wrap gap-2 mb-3">
+          <button className="btn btn-outline-primary" disabled={!actions.targets.length}
+            onClick={() => actions.run("providers")}>{t("tools")}</button>
+          {!!actions.providers.length && <>
+            <select className="form-select w-auto" aria-label={t("provider")} value={actions.provider}
+              onChange={e => actions.chooseProvider(e.target.value)}>
+              {actions.providers.map(name => <option key={name}>{name}</option>)}
+            </select>
+            <button className="btn btn-outline-primary" onClick={() => actions.run("discover")}>{t("discover")}</button>
+          </>}
+          {!!actions.versions.length && <>
+            <select className="form-select w-auto" aria-label="JDK" value={actions.major}
+              onChange={e => actions.chooseVersion(e.target.value)}>
+              <option value="">{t("choose")}</option>
+              {actions.versions.map(v => <option key={v} value={v}>JDK {v}</option>)}
+            </select>
+            <button className="btn btn-primary" disabled={!actions.major}
+              onClick={() => actions.run(actions.major)}>{t("preview")}</button>
+          </>}
+          {actions.major && !!actions.failed.length &&
+            <button className="btn btn-outline-secondary" onClick={() => actions.run(actions.major, actions.failed)}>
+              {t("retry")}
+            </button>}
+        </fieldset>
+        {actions.error && <p role="alert">{actions.error}</p>}
+        {actions.job && <p role="status">{t("running", { id: actions.job.id })}</p>}
         <div className="table-responsive">
           <table className="table">
-            <thead><tr><th>{t("host")}</th><th>{t("inventory")}</th></tr></thead>
-            <tbody>{rows.map(({ name, online, jdks }) => <tr key={name}>
-              <th scope="row">{name}</th>
-              <td>{!online ? t("offline") : !jdks ? t("unknown") : !jdks.length ? t("none") :
-                jdks.map(jdk => <div key={jdk.home}>
-                  {["JDK " + jdk.major, jdk.version, jdk.vendor].filter(Boolean).join(" · ")} <code>{jdk.home}</code>
-                </div>)}</td>
-            </tr>)}</tbody>
+            <thead><tr><th>{t("host")}</th><th>{t("inventory")}</th><th>{t("result")}</th></tr></thead>
+            <tbody>{rows.map(({ name, online, jdks }) => {
+              const result = actions.results.get(name);
+              return <tr key={name}>
+                <th scope="row"><label>
+                  <input type="checkbox" disabled={actions.busy || !online} checked={actions.targets.includes(name)}
+                    onChange={e => actions.select(e.target.checked ? [...actions.targets, name] :
+                      actions.targets.filter(host => host !== name))} /> {name}
+                </label></th>
+                <td>{!online ? t("offline") : !jdks ? t("unknown") : !jdks.length ? t("none") :
+                  jdks.map(jdk => <div key={jdk.home}>
+                    {["JDK " + jdk.major, jdk.version, jdk.vendor].filter(Boolean).join(" · ")} <code>{jdk.home}</code>
+                  </div>)}</td>
+                <td className="text-break">
+                  {actions.job && actions.progress.get(name)}
+                  {result && t(result.state)}
+                  {result?.state === "providers" && " " + result.providers?.join(", ")}
+                  {result?.state === "supported" && " " + result.versions?.join(", ")}
+                  {result?.state === "available" && result.details?.map((line, index) => <div key={index}>{line}</div>)}
+                  {(result?.state === "installed" || result?.state === "present") && <>
+                    <code className="ms-2">{result.home}</code>
+                    {!jdks?.some(j => j.home === result.home && j.major === Number(result.major)) && <div>{t("waiting")}</div>}
+                  </>}
+                </td>
+              </tr>;
+            })}</tbody>
           </table>
         </div>
+        {[...actions.groups].map(([plan, names]) =>
+          <button key={plan} className="btn btn-success mb-2" disabled={actions.busy ||
+            names.some(name => !rows.some(host => host.name === name && host.online))}
+            onClick={() => actions.run(actions.major, names, plan)}>
+            {t("install", { count: names.length })} · {names.join(", ")}
+          </button>)}
       </>}
   </section>;
 }
