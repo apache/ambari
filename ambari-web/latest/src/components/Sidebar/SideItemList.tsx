@@ -39,6 +39,7 @@ enum SideItemLabels {
   STACK_AND_VERSIONS = "Stack and Versions",
   SERVICE_ACCOUNTS = "Service Accounts",
   KERBEROS = "kerberos",
+  JDK_MANAGEMENT = "JDK Management",
   SERVICE_AUTO_START = "Service Auto Start",
 }
 /**
@@ -92,6 +93,17 @@ const getSideItemList = (
     });
   }
   
+  if (isAuthorized("HOST.ADD_DELETE_COMPONENTS")) {
+    adminChildren.push({
+      id: SideItemLabels.JDK_MANAGEMENT,
+      icon: <></>,
+      name: translate("jdkManagement.title", "JDK Management"),
+      path: "/main/admin/jdks",
+      children: [],
+      style: {}
+    });
+  }
+
   // Service Auto Start - Requires SERVICE.START_STOP authorization (matches ServiceAutoStart component)
   const canSeeAutoStart = isAuthorized('SERVICE.START_STOP, CLUSTER.MODIFY_CONFIGS')
     && isAuthorized('SERVICE.MANAGE_AUTO_START, CLUSTER.MANAGE_AUTO_START');
@@ -187,7 +199,7 @@ const getSideItemList = (
   // Only add Cluster Admin if user has any admin permissions
   // This matches Ember.js ui/app/views/main/menu.js logic
   const hasAnyAdminPermissions = havePermissions(
-    'CLUSTER.TOGGLE_KERBEROS, CLUSTER.MODIFY_CONFIGS, SERVICE.START_STOP, '
+    'HOST.ADD_DELETE_COMPONENTS, CLUSTER.TOGGLE_KERBEROS, CLUSTER.MODIFY_CONFIGS, SERVICE.START_STOP, '
       + 'SERVICE.SET_SERVICE_USERS_GROUPS, CLUSTER.UPGRADE_DOWNGRADE_STACK, '
       + 'CLUSTER.VIEW_STACK_DETAILS',
   );
