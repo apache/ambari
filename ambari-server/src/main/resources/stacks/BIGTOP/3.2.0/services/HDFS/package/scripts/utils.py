@@ -405,6 +405,11 @@ def service(
     if running is not None:
       return
 
+    if name in ("namenode", "secondarynamenode", "datanode"):
+      from hdfs_java import daemon_java_env
+
+      hadoop_env_exports.update(daemon_java_env(params.config["configurations"]["hadoop-env"], name))
+
     try:
       Execute(
         daemon_cmd,

@@ -33,7 +33,8 @@
 # remote nodes.
 
 # The java implementation to use.  Required.
-export JAVA_HOME={{java_home}}
+export JAVA_HOME="${AMBARI_HDFS_ROLE_JAVA_HOME:-{{java_home}}}"
+unset AMBARI_HDFS_ROLE_JAVA_HOME
 export HADOOP_HOME_WARN_SUPPRESS=1
 
 # Hadoop home directory
@@ -78,14 +79,25 @@ else
 fi
 
 USER="$(whoami)"
+# JDK 8 uses the legacy GC log options. Probe the selected daemon JVM.
+if "$JAVA_HOME/bin/java" -Xlog:gc -version >/dev/null 2>&amp;1; then
+  ambari_gc_log() {
+    printf '%s' "-Xlog:gc*:file=$1:time,uptime,level,tags:filecount=10,filesize=20M"
+  }
+else
+  ambari_gc_log() {
+    printf '%s' "-Xloggc:$1 -XX:+UseGCLogFileRotation -XX:NumberOfGCLogFiles=10 -XX:GCLogFileSize=20M"
+  }
+fi
+
 # Command specific options appended to HADOOP_OPTS when specified
 
-export HADOOP_NAMENODE_OPTS="-server -XX:+UseG1GC -XX:ErrorFile={{hdfs_log_dir_prefix}}/$USER/hs_err_pid%p.log -XX:NewSize={{namenode_opt_newsize}} -XX:MaxNewSize={{namenode_opt_maxnewsize}} -Xlog:gc*:file={{hdfs_log_dir_prefix}}/$USER/gc.log:time,uptime,level,tags:filecount=10,filesize=20M -Xms{{namenode_heapsize}} -Xmx{{namenode_heapsize}} -Dhadoop.security.logger=INFO,DRFAS -Dhdfs.audit.logger=INFO,DRFAAUDIT -Dorg.eclipse.jetty.server.Request.maxFormContentSize=-1 ${HADOOP_NAMENODE_OPTS}"
-export HADOOP_SECONDARYNAMENODE_OPTS="-server -XX:+UseG1GC -XX:ErrorFile={{hdfs_log_dir_prefix}}/$USER/hs_err_pid%p.log -XX:NewSize={{namenode_opt_newsize}} -XX:MaxNewSize={{namenode_opt_maxnewsize}} -Xlog:gc*:file={{hdfs_log_dir_prefix}}/$USER/gc-secondarynamenode.log:time,uptime,level,tags:filecount=10,filesize=20M ${HADOOP_NAMENODE_INIT_HEAPSIZE} -Xmx{{namenode_heapsize}} -Dhadoop.security.logger=INFO,DRFAS -Dhdfs.audit.logger=INFO,DRFAAUDIT ${HADOOP_SECONDARYNAMENODE_OPTS}"
+export HADOOP_NAMENODE_OPTS="-server -XX:+UseG1GC -XX:ErrorFile={{hdfs_log_dir_prefix}}/$USER/hs_err_pid%p.log -XX:NewSize={{namenode_opt_newsize}} -XX:MaxNewSize={{namenode_opt_maxnewsize}} $(ambari_gc_log "{{hdfs_log_dir_prefix}}/$USER/gc.log") -Xms{{namenode_heapsize}} -Xmx{{namenode_heapsize}} -Dhadoop.security.logger=INFO,DRFAS -Dhdfs.audit.logger=INFO,DRFAAUDIT -Dorg.eclipse.jetty.server.Request.maxFormContentSize=-1 ${HADOOP_NAMENODE_OPTS}"
+export HADOOP_SECONDARYNAMENODE_OPTS="-server -XX:+UseG1GC -XX:ErrorFile={{hdfs_log_dir_prefix}}/$USER/hs_err_pid%p.log -XX:NewSize={{namenode_opt_newsize}} -XX:MaxNewSize={{namenode_opt_maxnewsize}} $(ambari_gc_log "{{hdfs_log_dir_prefix}}/$USER/gc-secondarynamenode.log") ${HADOOP_NAMENODE_INIT_HEAPSIZE} -Xmx{{namenode_heapsize}} -Dhadoop.security.logger=INFO,DRFAS -Dhdfs.audit.logger=INFO,DRFAAUDIT ${HADOOP_SECONDARYNAMENODE_OPTS}"
 
 # The following applies to multiple commands (fs, dfs, fsck, distcp etc)
 export HADOOP_CLIENT_OPTS="-Xmx${HADOOP_HEAPSIZE}m $HADOOP_CLIENT_OPTS"
-HADOOP_DATANODE_OPTS="-XX:+UseG1GC -Xlog:gc*:file={{hdfs_log_dir_prefix}}/$USER/gc-datanode.log:time,uptime,level,tags:filecount=10,filesize=20M -Xmx{{dtnode_heapsize}} -Dhadoop.security.logger=ERROR,DRFAS ${HADOOP_DATANODE_OPTS}"
+HADOOP_DATANODE_OPTS="-XX:+UseG1GC $(ambari_gc_log "{{hdfs_log_dir_prefix}}/$USER/gc-datanode.log") -Xmx{{dtnode_heapsize}} -Dhadoop.security.logger=ERROR,DRFAS ${HADOOP_DATANODE_OPTS}"
 HADOOP_BALANCER_OPTS="-server -Xmx{{hadoop_heapsize}}m ${HADOOP_BALANCER_OPTS}"
 
 # On secure datanodes, user to run the datanode as after dropping privileges

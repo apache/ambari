@@ -67,6 +67,7 @@ def load_module(module_name, path):
   return module
 
 
+HDFS_JAVA = load_script("bigtop_hdfs_java", "hdfs_java.py")
 HDFS_PROCESS = load_script("bigtop_hdfs_process", "hdfs_process.py")
 HDFS_KERBEROS = load_script("bigtop_hdfs_kerberos", "hdfs_kerberos.py")
 HDFS_ADVISOR = load_module("bigtop_hdfs_service_advisor", HDFS / "service_advisor.py")
@@ -860,6 +861,7 @@ class TestHdfsBigtop(unittest.TestCase):
 
   def test_service_uses_positional_argv_for_non_root_daemon_options(self):
     params = params_module(
+      config={"configurations": {"hadoop-env": {}}},
       hadoop_pid_dir_prefix="/run/hadoop",
       hdfs_log_dir_prefix="/var/log/hadoop",
       hadoop_libexec_dir="/usr/lib/hadoop/libexec",
@@ -871,7 +873,7 @@ class TestHdfsBigtop(unittest.TestCase):
       root_user="root",
       root_group="root",
     )
-    with patch.dict(sys.modules, {"params": params}), \
+    with patch.dict(sys.modules, {"params": params, "hdfs_java": HDFS_JAVA}), \
       patch.object(HDFS_RUNTIME_UTILS, "Directory"), \
       patch.object(
         HDFS_RUNTIME_UTILS.hdfs_process,
@@ -911,8 +913,30 @@ class TestHdfsBigtop(unittest.TestCase):
       user="hdfs",
     )
 
+  def test_service_passes_daemon_home_to_start_only(self):
+    env = {"namenode_jdk_home": "/opt/jdk", "namenode_jdk_major": "11"}
+    params = params_module(
+      config={"configurations": {"hadoop-env": env}},
+      hadoop_pid_dir_prefix="/run/hadoop", hdfs_log_dir_prefix="/var/log/hadoop",
+      hadoop_libexec_dir="/usr/lib/hadoop/libexec", hadoop_bin="/usr/lib/hadoop/sbin",
+      hadoop_conf_dir="/etc/hadoop/conf", security_enabled=False, user_group="hadoop",
+      hdfs_user="hdfs", root_user="root", root_group="root",
+    )
+    with patch.dict(sys.modules, {"params": params, "hdfs_java": HDFS_JAVA}), \
+      patch.object(HDFS_RUNTIME_UTILS, "Directory"), \
+      patch.object(HDFS_RUNTIME_UTILS.hdfs_process, "recover_running_process", side_effect=[42, None]), \
+      patch.object(HDFS_RUNTIME_UTILS.hdfs_process, "wait_for_running_process"), \
+      patch.object(HDFS_RUNTIME_UTILS, "Execute") as execute, \
+      patch.object(HDFS_JAVA, "daemon_java_env", return_value={"AMBARI_HDFS_ROLE_JAVA_HOME": "/opt/jdk"}) as resolve:
+      HDFS_RUNTIME_UTILS.service(action="start", name="namenode", user="hdfs")
+      resolve.assert_not_called()
+      HDFS_RUNTIME_UTILS.service(action="start", name="namenode", user="hdfs")
+      resolve.assert_called_once_with(env, "namenode")
+      self.assertEqual("/opt/jdk", execute.call_args.kwargs["environment"]["AMBARI_HDFS_ROLE_JAVA_HOME"])
+
   def test_service_start_failure_logs_and_skips_process_wait(self):
     params = params_module(
+      config={"configurations": {"hadoop-env": {}}},
       hadoop_pid_dir_prefix="/run/hadoop",
       hdfs_log_dir_prefix="/var/log/hadoop",
       hadoop_libexec_dir="/usr/lib/hadoop/libexec",
@@ -924,7 +948,7 @@ class TestHdfsBigtop(unittest.TestCase):
       root_user="root",
       root_group="root",
     )
-    with patch.dict(sys.modules, {"params": params}), \
+    with patch.dict(sys.modules, {"params": params, "hdfs_java": HDFS_JAVA}), \
       patch.object(HDFS_RUNTIME_UTILS, "Directory"), \
       patch.object(
         HDFS_RUNTIME_UTILS.hdfs_process,
@@ -948,6 +972,7 @@ class TestHdfsBigtop(unittest.TestCase):
 
   def test_log_collection_failure_does_not_mask_start_failure(self):
     params = params_module(
+      config={"configurations": {"hadoop-env": {}}},
       hadoop_pid_dir_prefix="/run/hadoop",
       hdfs_log_dir_prefix="/var/log/hadoop",
       hadoop_libexec_dir="/usr/lib/hadoop/libexec",
@@ -959,7 +984,7 @@ class TestHdfsBigtop(unittest.TestCase):
       root_user="root",
       root_group="root",
     )
-    with patch.dict(sys.modules, {"params": params}), \
+    with patch.dict(sys.modules, {"params": params, "hdfs_java": HDFS_JAVA}), \
       patch.object(HDFS_RUNTIME_UTILS, "Directory"), \
       patch.object(
         HDFS_RUNTIME_UTILS.hdfs_process,
