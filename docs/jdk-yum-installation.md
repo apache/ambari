@@ -27,9 +27,9 @@ and service restarts to operators.
 
 1. On each target, configure `/etc/ambari-agent/jdk-provider.conf` as a regular
    root-owned file, mode 0644, with one registered tool ID per line. A missing
-   file defaults to `yum`, currently the only shipped provider. An empty file
+   file defaults to `yum`. On Rocky Linux 8, specify `dnf` instead. An empty file
    disables installation. Unknown IDs or unsafe file permissions fail the task.
-2. Prepare the tool on each host. For yum, follow the instructions below.
+2. Prepare the tool on each host. For RPM tools, follow the instructions below.
 3. Select online hosts in **JDK Management** and click **Find tools**. Pick a
    common tool and click **Find versions**. Both lists show the intersection
    across selected hosts. Check individual task results if the list is empty.
@@ -42,11 +42,20 @@ and service restarts to operators.
 
 Both actions require `HOST.ADD_DELETE_COMPONENTS` in the target cluster and
 explicit member hosts. They can run before services are configured. Installation
-runs under the Agent account and requires root for yum.
+runs under the Agent account and requires root for yum and DNF.
 
-## Prepare yum 3
+## Prepare yum 3 or DNF 4
 
-* Use a yum 3 host with the yum module available to /usr/bin/python. The helper
+For Rocky Linux 8, use DNF 4 with the system DNF bindings in
+`/usr/libexec/platform-python`. The `yum` command on EL8 can be a DNF alias.
+Enable `dnf` explicitly. The provider uses the DNF API without loading plugins.
+Both tools use the same root-owned RPM approval file described below. DNF
+resolves the transaction again on confirmation, accepts new installs only,
+and checks downloaded package hashes and signatures before committing.
+Plans include the tool ID and cannot be reused across tools. After changing
+repositories or tools, preview again. Default Java changes cannot be rolled back.
+
+* For yum, use a yum 3 host with the yum module available to /usr/bin/python. The helper
   disables yum plugins. Configure trusted enabled repositories, import their
   signing keys and enable gpgcheck. For offline use, mirror the development
   package and all dependencies into internal or file repositories. No RPMs are

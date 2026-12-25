@@ -39,9 +39,9 @@ def approved():
     return set(line.split()[0] for line in stream if line.strip())
 
 
-def plan_digest(major, packages):
+def plan_digest(major, packages, tool="yum"):
   # Use identical serialization with the Agent and the system yum interpreter.
-  payload = json.dumps(["yum", major, packages], separators=(",", ":"))
+  payload = json.dumps([tool, major, packages], separators=(",", ":"))
   return hashlib.sha256(payload.encode("ascii")).hexdigest()
 
 

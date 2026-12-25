@@ -43,11 +43,13 @@ class RuntimeProvider(ABC):
     """Revalidate the tool- and version-bound plan. Return a verified home."""
 
 
-class YumProvider(RuntimeProvider):
+class RpmProvider(RuntimeProvider):
+  """Shared protocol for the two RPM-based system interpreters."""
+
   def capabilities(self):
     result = self._run("discover", "query")
     if result.get("state") != "supported":
-      raise ValueError("Unexpected yum discovery result")
+      raise ValueError("Unexpected RPM discovery result")
     return result.get("versions")
 
   def preview(self, major):
@@ -59,16 +61,16 @@ class YumProvider(RuntimeProvider):
   def _run(self, major, selection):
     from jdk_yum_helper import plan_digest
 
-    helper = os.path.join(os.path.dirname(__file__), "jdk_yum_helper.py")
-    proc = subprocess.run(["/usr/bin/python", "-Es", helper, major, selection],
+    helper = os.path.join(os.path.dirname(__file__), "jdk_%s_helper.py" % self.tool)
+    proc = subprocess.run([self.interpreter, "-Es", helper, major, selection],
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
     result = json.loads(proc.stdout)
     if (not isinstance(result, dict) or type(result.get("schema")) is not int or result["schema"] != 1
         or result.get("selection") != selection or result.get("major") != major):
-      raise ValueError("Unexpected yum response")
+      raise ValueError("Unexpected RPM response")
     if "error" in result:
       if not isinstance(result["error"], str) or not result["error"].strip():
-        raise ValueError("Invalid yum error")
+        raise ValueError("Invalid RPM error")
       raise ProviderError(result["error"])
     state = result.get("state")
     if state == "available" and selection == "query":
@@ -77,8 +79,8 @@ class YumProvider(RuntimeProvider):
           or not all(isinstance(row, list) and len(row) == 7 and
                      all(isinstance(v, str) and v.strip() for v in row) and
                      re.fullmatch("[a-f0-9]{64}", row[-1]) for row in packages)
-          or result.get("plan") != plan_digest(major, packages)):
-        raise ValueError("Incomplete yum transaction")
+          or result.get("plan") != plan_digest(major, packages, self.tool)):
+        raise ValueError("Incomplete RPM transaction")
       return {"state": state, "plan": result["plan"],
               "details": [" ".join(row) for row in packages]}
     if (state in ("present", "installed") and isinstance(result.get("rpm"), str)
@@ -86,14 +88,24 @@ class YumProvider(RuntimeProvider):
       return {"state": state, "home": result.get("home")}
     if state == "supported" and major == "discover":
       return {"state": state, "versions": result.get("versions")}
-    raise ValueError("Invalid yum result")
+    raise ValueError("Invalid RPM result")
+
+
+class YumProvider(RpmProvider):
+  tool = "yum"
+  interpreter = "/usr/bin/python"
+
+
+class DnfProvider(RpmProvider):
+  tool = "dnf"
+  interpreter = "/usr/libexec/platform-python"
 
 
 class ProviderError(Exception):
   """A diagnostic suitable for the operator."""
 
 
-PROVIDERS = {"yum": YumProvider}
+PROVIDERS = {"yum": YumProvider, "dnf": DnfProvider}
 CONFIG = "/etc/ambari-agent/jdk-provider.conf"
 
 
