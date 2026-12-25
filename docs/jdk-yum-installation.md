@@ -73,7 +73,7 @@ repositories or tools, preview again. Default Java changes cannot be rolled back
   A missing policy blocks new installations. Existing matching packages can
   still be inspected without a repository or policy.
 
-## Verify a yum plan
+## Verify an RPM plan
 
 The query selects the newest approved native-architecture development package
 (java-1.8.0-openjdk-devel, java-11-openjdk-devel or java-17-openjdk-devel).
@@ -82,11 +82,26 @@ A broken installation needs manual repair. No upgrades or removals are planned.
 
 The confirmation includes repository ID, name, epoch, version, release,
 architecture and SHA-256 for every new package. The Agent resolves the
-transaction again under the yum
-lock and rejects a different plan. Query again after repository changes.
+transaction again and rejects a different plan. Query again after repository changes.
 
 A failed post-install check can leave packages installed. Verify the actual
 system defaults before retrying.
+
+## Example for Rocky Linux 8
+
+On a host where an administrator has already approved the RPMs and dependencies,
+set the contents of `/etc/ambari-agent/jdk-provider.conf` to a single line:
+
+```text
+dnf
+```
+
+Check that `/usr/libexec/platform-python -c "import dnf, hawkey"` succeeds.
+Select that host in JDK Management and use **Find tools**. If DNF appears
+but no versions are offered, compare the enabled repositories and their
+package checksums with `/etc/ambari-agent/jdk-yum.sha256`. The approval
+file keeps its original name for both providers. A mixed host selection
+with no common provider must be split into separate requests.
 
 ## Add a provider
 
