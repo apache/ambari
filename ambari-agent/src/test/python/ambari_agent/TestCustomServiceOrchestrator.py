@@ -103,6 +103,47 @@ class TestCustomServiceOrchestrator(TestCase):
     self.test_directory.cleanup()
     sys.stdout = sys.__stdout__
 
+  def test_jdk_actions_do_not_require_cluster_configuration(self):
+    orchestrator = CustomServiceOrchestrator.__new__(CustomServiceOrchestrator)
+    orchestrator.configuration_builder = MagicMock()
+    build = orchestrator.configuration_builder.get_configuration
+    build.return_value = {"agentLevelParams": {"agentCacheDir": "/cache"}}
+    for role in ("jdk_query", "jdk_install"):
+      header = {
+        "clusterId": 11, "taskId": 42, "roleCommand": "ACTIONEXECUTE",
+        "role": role, "serviceName": "", "requiredConfigTimestamp": 100,
+        "commandParams": {"script": role + ".py"}, "clusterHostInfo": {},
+        "roleParams": {"jdk_major": "11", "jdk_provider": "fixture"},
+      }
+      if role == "jdk_install":
+        header["roleParams"]["jdk_plan"] = "a" * 64
+      command = orchestrator.generate_command(header)
+      build.assert_called_once_with(None, None, None)
+      self.assertEqual(11, command["clusterId"])
+      self.assertEqual(42, command["taskId"])
+      self.assertEqual(header["roleParams"], command["roleParams"])
+      self.assertEqual("/cache", command["agentLevelParams"]["agentCacheDir"])
+      build.reset_mock()
+
+  def test_only_matching_jdk_actions_skip_cluster_configuration(self):
+    orchestrator = CustomServiceOrchestrator.__new__(CustomServiceOrchestrator)
+    orchestrator.configuration_builder = MagicMock()
+    build = orchestrator.configuration_builder.get_configuration
+    build.side_effect = KeyError("missing cluster configuration")
+    for command, role, script in (
+      ("START", "jdk_query", "jdk_query.py"),
+      ("ACTIONEXECUTE", "other", "other.py"),
+      ("ACTIONEXECUTE", "jdk_install", "other.py"),
+    ):
+      with self.assertRaises(KeyError):
+        orchestrator.generate_command({
+          "clusterId": 11, "roleCommand": command, "role": role,
+          "serviceName": "", "requiredConfigTimestamp": 100,
+          "commandParams": {"script": script},
+        })
+      build.assert_called_once_with("11", "", role, 100)
+      build.reset_mock()
+
   def test_managed_hbase_configuration_replaces_only_command_scoped_types(self):
     cached = {
       "configurations": {
