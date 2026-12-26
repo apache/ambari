@@ -95,13 +95,18 @@ public class MpackExecutionResources {
     }
   }
 
+  private static String normalizeServiceName(String serviceName) {
+    return serviceName == null || serviceName.isEmpty() ? null : serviceName;
+  }
+
   public void requireReady(ExecutionCommand command) {
     try {
       if (command.getClusterName() != null) {
         org.apache.ambari.server.state.Cluster cluster = clusters.get().getCluster(command.getClusterName());
-        org.apache.ambari.server.state.StackId stack = command.getServiceName() == null
-            ? cluster.getDesiredStackVersion() : cluster.getService(command.getServiceName()).getDesiredStackId();
-        runtime.requireServiceReady(stack, command.getServiceName());
+        String serviceName = normalizeServiceName(command.getServiceName());
+        org.apache.ambari.server.state.StackId stack = serviceName == null
+            ? cluster.getDesiredStackVersion() : cluster.getService(serviceName).getDesiredStackId();
+        runtime.requireServiceReady(stack, serviceName);
       }
     } catch (org.apache.ambari.server.AmbariException e) {
       throw new MpackException(MpackException.Code.INVALID_TARGET, "Task definition context is unavailable");
@@ -111,10 +116,11 @@ public class MpackExecutionResources {
   private String definitionIdentity(ExecutionCommand command, MpackSnapshots.Snapshot snapshot) {
     if (command.getClusterName() == null) return null;
     try {
+      String serviceName = normalizeServiceName(command.getServiceName());
       org.apache.ambari.server.state.Cluster cluster = clusters.get().getCluster(command.getClusterName());
-      org.apache.ambari.server.state.StackId stack = command.getServiceName() == null
-          ? cluster.getDesiredStackVersion() : cluster.getService(command.getServiceName()).getDesiredStackId();
-      return planner.get().executionIdentity(snapshot, metadata.get().getStackManager(), stack, command.getServiceName());
+      org.apache.ambari.server.state.StackId stack = serviceName == null
+          ? cluster.getDesiredStackVersion() : cluster.getService(serviceName).getDesiredStackId();
+      return planner.get().executionIdentity(snapshot, metadata.get().getStackManager(), stack, serviceName);
     } catch (org.apache.ambari.server.AmbariException e) {
       throw new MpackException(MpackException.Code.INVALID_TARGET, "Task definition context is unavailable");
     }
@@ -140,12 +146,13 @@ public class MpackExecutionResources {
   private void pinServicePath(ExecutionCommand command, Map<String, String> params) {
     String identity = definitionIdentity(command, runtime.snapshot());
     if (identity != null) params.put(DEFINITION_IDENTITY, identity);
-    if (command.getServiceName() == null || command.getClusterName() == null) {
+    String serviceName = normalizeServiceName(command.getServiceName());
+    if (serviceName == null || command.getClusterName() == null) {
       return;
     }
     try {
       org.apache.ambari.server.state.Service service = clusters.get().getCluster(command.getClusterName())
-          .getService(command.getServiceName());
+          .getService(serviceName);
       org.apache.ambari.server.state.StackId stack = service.getDesiredStackId();
       String path = metadata.get().getService(stack.getStackName(), stack.getStackVersion(), service.getName())
           .getServicePackageFolder();
