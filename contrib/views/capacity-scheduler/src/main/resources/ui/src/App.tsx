@@ -266,7 +266,15 @@ export default function App({ api = defaultApi }: { api?: CapacityApi }) {
     setError("");
     setNotice("");
     try {
+      if (parseCapacityModel(await api.latest(), nodeLabels).tag !== currentTag) {
+        setSaveMode(null);
+        setError("Capacity Scheduler configuration has been changed since this page was loaded. Nothing was saved. Reload the page and apply your changes again.");
+        return;
+      }
       await api.save(properties, configNote);
+      // Keep a retry after a failed refresh or restart from conflicting with this save.
+      // Read the tag back, because Ambari keeps the current one if the properties are unchanged.
+      setCurrentTag(parseCapacityModel(await api.latest(), nodeLabels).tag);
       if (saveMode === "refresh") await api.refresh();
       if (saveMode === "restart") await api.restart();
       const latest = parseCapacityModel(await api.latest(), nodeLabels);
