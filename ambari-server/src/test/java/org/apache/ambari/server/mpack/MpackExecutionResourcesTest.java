@@ -20,6 +20,8 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -27,6 +29,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
+import org.apache.ambari.server.Role;
 import org.apache.ambari.server.agent.ExecutionCommand;
 import org.apache.ambari.server.api.services.AmbariMetaInfo;
 import org.apache.ambari.server.configuration.Configuration;
@@ -88,5 +91,41 @@ public class MpackExecutionResourcesTest {
     assertEquals(oldPath, command.getCommandParams().get("service_package_folder"));
     params.put(MpackExecutionResources.DEFINITION_IDENTITY, "d".repeat(64));
     assertEquals(MpackException.Code.STALE_PLAN, assertThrows(MpackException.class, () -> resources.pin(command)).getCode());
+  }
+
+  @Test
+  public void serverActionWithEmptyServiceNameUsesClusterDefinitionContext() throws Exception {
+    String snapshotId = "a".repeat(64);
+    MpackRuntime runtime = new MpackRuntime();
+    runtime.writeLock().lock();
+    try {
+      runtime.restore(new MpackSnapshots.Snapshot(1, snapshotId, null,
+          List.of(), List.of(), Map.of(), Map.of()), null);
+    } finally {
+      runtime.writeLock().unlock();
+    }
+    MpackExecutionResources resources = new MpackExecutionResources(runtime, mock(Configuration.class));
+    Clusters clusters = mock(Clusters.class);
+    Cluster cluster = mock(Cluster.class);
+    when(clusters.getCluster("test")).thenReturn(cluster);
+    when(cluster.getDesiredStackVersion()).thenReturn(new StackId("BASE", "1.0"));
+    AmbariMetaInfo metadata = mock(AmbariMetaInfo.class);
+    MpackPlanner planner = mock(MpackPlanner.class);
+    MpackSnapshots snapshots = mock(MpackSnapshots.class);
+    MpackActivationTest.inject(resources, "clusters", (Provider<Clusters>) () -> clusters);
+    MpackActivationTest.inject(resources, "metadata", (Provider<AmbariMetaInfo>) () -> metadata);
+    MpackActivationTest.inject(resources, "planner", (Provider<MpackPlanner>) () -> planner);
+    MpackActivationTest.inject(resources, "snapshots", (Provider<MpackSnapshots>) () -> snapshots);
+
+    ExecutionCommand command = new ExecutionCommand();
+    command.setClusterName("test");
+    command.setServiceName("");
+    command.setRole(Role.AMBARI_SERVER_ACTION.name());
+
+    resources.pin(command);
+
+    assertEquals(snapshotId, command.getCommandParams().get(MpackExecutionResources.SNAPSHOT_ID));
+    assertTrue(command.getCommandParams().containsKey(MpackExecutionResources.EXECUTION_ID));
+    verify(cluster, never()).getService("");
   }
 }
