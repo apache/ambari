@@ -64,6 +64,86 @@ describe("Capacity Scheduler application", () => {
     expect(screen.getByText(/pending property change/)).toBeInTheDocument();
   });
 
+  const taggedPayload = (tag: string): ConfigurationPayload => ({
+    items: [{ ...(fixture as ConfigurationPayload).items![0], tag }],
+  });
+
+  const editAndConfirmSave = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: "Scheduler" }));
+    await user.type(screen.getByLabelText("Maximum applications"), "1");
+    await user.click(screen.getByRole("button", { name: "Save and refresh" }));
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+  };
+
+  it("saves and refreshes when the configuration is unchanged since it was loaded", async () => {
+    const user = userEvent.setup();
+    const api = makeApi();
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("Configuration saved and queue refresh requested.")).toBeInTheDocument();
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not save when the configuration was changed elsewhere since it was loaded", async () => {
+    const user = userEvent.setup();
+    const api = makeApi();
+    render(<App api={api} />);
+    await screen.findByRole("heading", { name: "root" });
+    vi.mocked(api.latest).mockResolvedValue(taggedPayload("changed-elsewhere"));
+    await editAndConfirmSave(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was saved");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Maximum applications")).toHaveValue(100001);
+    expect(api.save).not.toHaveBeenCalled();
+    expect(api.refresh).not.toHaveBeenCalled();
+  });
+
+  it("does not save when the latest configuration cannot be read", async () => {
+    const user = userEvent.setup();
+    const api = makeApi();
+    render(<App api={api} />);
+    await screen.findByRole("heading", { name: "root" });
+    vi.mocked(api.latest).mockRejectedValue(new Error("Server unavailable"));
+    await editAndConfirmSave(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Server unavailable");
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it("can retry repeatedly after the configuration was saved but the refresh failed", async () => {
+    const user = userEvent.setup();
+    const api = makeApi();
+    // Only the first save creates a new tag. Ambari ignores a save with unchanged properties.
+    vi.mocked(api.save).mockImplementationOnce(async () => {
+      vi.mocked(api.latest).mockResolvedValue(taggedPayload("saved"));
+    });
+    vi.mocked(api.refresh)
+      .mockRejectedValueOnce(new Error("First refresh failed"))
+      .mockRejectedValueOnce(new Error("Second refresh failed"));
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("First refresh failed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("Second refresh failed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("Configuration saved and queue refresh requested.")).toBeInTheDocument();
+    expect(api.save).toHaveBeenCalledTimes(3);
+  });
+
+  it("saves an older version loaded from the history as a new version", async () => {
+    const user = userEvent.setup();
+    const api = makeApi();
+    vi.mocked(api.versions).mockResolvedValue([{ tag: "version1", version: 6 }]);
+    vi.mocked(api.byTag).mockResolvedValue(taggedPayload("version1"));
+    render(<App api={api} />);
+    await user.click(await screen.findByRole("button", { name: "Advanced" }));
+    await user.click(screen.getByRole("button", { name: /v6/ }));
+    await screen.findByText(/Loaded version1/);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("Configuration saved and queue refresh requested.")).toBeInTheDocument();
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
   it("enforces read-only mode for users without operator privileges", async () => {
     render(<App api={makeApi(false)} />);
     expect(await screen.findByText(/only Ambari or cluster administrators and operators can edit/)).toBeInTheDocument();
