@@ -559,3 +559,11 @@ Final local evidence from `ambari-web/latest`:
 | `git diff --check` | `PASS` |
 
 The build warnings and full-lint baseline are not caused by Module 04 and are not refactored in this branch. Live Ambari Server scenarios remain explicitly `PENDING`; automated evidence does not replace the runtime acceptance matrix. No JIRA issue, commit, push, or pull request has been created.
+
+## AMBARI-26696 · Service JDK selection
+
+The React configuration page adds a [Stack-declared JDK selector](../../service-jdk-selection.md)
+for the current version and reuses the existing configuration group save flow.
+Focused tests cover a custom service, absent metadata, different paths, host
+coverage and clearing group overrides. Live daemon restarts and customized
+launcher behavior still require cluster acceptance.
