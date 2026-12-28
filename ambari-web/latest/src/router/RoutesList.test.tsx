@@ -166,6 +166,13 @@ describe("service routes", () => {
   });
 });
 
+it("allows host viewers to open inventory outside the admin guard", () => {
+  const main = child(child(RoutesList[0]), "clusters/:clusterName/main");
+  const guard = element(child(main, "admin/jdks"));
+  expect(guard.type).toBe(ProtectedRoute);
+  expect(guard.props.requireAuthorization).toBe("HOST.VIEW_STATUS_INFO");
+});
+
 describe("monitoring route contracts", () => {
   const root = RoutesList[0];
   const authenticated = child(root);

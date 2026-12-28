@@ -37,6 +37,7 @@ from ambari_agent.HostCheckReportFileHandler import HostCheckReportFileHandler
 from ambari_agent.AmbariConfig import AmbariConfig
 from resource_management.core.resources.jcepolicyinfo import JcePolicyInfo
 from ambari_agent import Hardware
+from ambari_agent.JavaInventory import installed_jdks
 
 logger = logging.getLogger()
 
@@ -395,6 +396,8 @@ class HostInfoLinux(HostInfo):
 
     metrics["hostHealth"] = {}
     metrics["resourceProtocols"] = ["MPACK_RESOURCES_V1"]
+    extra = self.config.get("agent", "java_home_paths", "") if self.config else ""
+    metrics["jdkInventory"] = installed_jdks(extra=extra.split(":") if isinstance(extra, str) else [])
 
     if checkJavaProcs:
       java = []

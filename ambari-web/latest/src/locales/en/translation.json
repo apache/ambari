@@ -1,5 +1,18 @@
 
 {
+  "jdkManagement": {
+    "title": "JDK Management",
+    "refresh": "Refresh inventory",
+    "loading": "Loading host inventory…",
+    "loadError": "Cannot load hosts. Refresh inventory to retry.",
+    "empty": "No hosts in this cluster.",
+    "distribution": "Online hosts by JDK major version",
+    "host": "Host",
+    "inventory": "Installed JDKs and paths",
+    "offline": "No heartbeat",
+    "unknown": "Not reported",
+    "none": "No JDK detected"
+  },
   "chartLegend": {"label":"Series","visible":"Showing {{shown}} / {{total}} series","help":"Click a name to show or hide that series. Only isolates it; collection continues.","showSeries":"Show series: {{name}}","hideSeries":"Hide series: {{name}}","onlySeries":"Show only: {{name}}","only":"Only","showAll":"Show all","allHidden":"All series are hidden"},
   "hostAlertBadge": { "description": "View alerts for {{host}}: {{critical}} critical, {{warning}} warning" },
   "workspaceNav": {"return":"Return to workspace","restorePage":"Restore the page you left"},
