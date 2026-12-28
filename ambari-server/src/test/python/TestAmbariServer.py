@@ -911,6 +911,17 @@ class TestAmbariServer(TestCase):
       sys.argv = tmp_argv
 
   @patch.object(OSCheck, "os_distribution", new=MagicMock(return_value=os_distro_value))
+  def test_init_upgrade_parser_options(self):
+    parser = _ambari_server_.argparse.ArgumentParser()
+    _ambari_server_.init_upgrade_parser_options(parser)
+
+    options = parser.parse_args(["--ambari-java-home", "/usr/lib/jvm/java-17"])
+    self.assertEqual("/usr/lib/jvm/java-17", options.ambari_java_home)
+
+    options = parser.parse_args([])
+    self.assertIsNone(options.ambari_java_home)
+
+  @patch.object(OSCheck, "os_distribution", new=MagicMock(return_value=os_distro_value))
   @patch.object(_ambari_server_, "setup")
   @patch.object(_ambari_server_, "start")
   @patch.object(_ambari_server_, "is_server_runing")

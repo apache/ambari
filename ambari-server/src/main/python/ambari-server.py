@@ -571,7 +571,7 @@ def init_empty_parser_options(parser):
 
 @OsFamilyFuncImpl(OsFamilyImpl.DEFAULT)
 def init_upgrade_parser_options(parser):
-  parser.add_option(
+  parser.add_argument(
     "--ambari-java-home",
     dest="ambari_java_home",
     default=None,
