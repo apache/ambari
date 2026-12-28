@@ -18,9 +18,11 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import logging
 import os
 import re
 import stat
+from pathlib import Path
 import subprocess
 
 
@@ -40,12 +42,14 @@ def _el7_openjdk8(home):
       stderr=subprocess.DEVNULL, timeout=3)
     if owners.splitlines() == [b"java-1.8.0-openjdk-devel"] * 2:
       return 8
+  except subprocess.TimeoutExpired:
+    raise
   except (OSError, subprocess.SubprocessError):
     pass
   return None
 
 
-def _installation(home):
+def _installation(home, fallback=_el7_openjdk8):
   """Read release metadata without executing anything from the installation."""
   if not isinstance(home, str) or not re.fullmatch(r"/[a-zA-Z0-9_+./-]+", home):
     return None
@@ -63,7 +67,7 @@ def _installation(home):
         return None
       data = stream.read(65536)
   except FileNotFoundError:
-    major = None if os.path.lexists(release) else _el7_openjdk8(home)
+    major = None if os.path.lexists(release) else fallback(home)
     return {"home": home, "major": major} if major else None
   except OSError:
     return None
@@ -82,18 +86,44 @@ def _installation(home):
 
 def feature(home):
   """Return the locally verified JDK major version, or None."""
-  record = _installation(home)
+  try:
+    record = _installation(home)
+  except subprocess.TimeoutExpired:
+    return None
   return record["major"] if record else None
 
 
 def installed_jdks(roots=("/usr/lib/jvm", "/usr/java", "/opt/java", "/var/lib/ambari-agent/java"), extra=()):
   """Prefer configured homes and keep reports stable across directory reordering."""
   found = {}
+  attempted = set()
+  rpm_enabled = True
+
+  def fallback(home):
+    nonlocal rpm_enabled
+    if rpm_enabled:
+      try:
+        return _el7_openjdk8(home)
+      except subprocess.TimeoutExpired:
+        rpm_enabled = False
+        logging.getLogger(__name__).warning("RPM timed out; skipping RPM for this scan")
+    return None
 
   def add(home):
-    if home not in found:
-      record = _installation(home)
+    if home not in attempted:
+      attempted.add(home)
+      record = _installation(home, fallback)
       if record:
+        java = Path(home, "bin", "java")
+        try:
+          for path in (java, java.resolve(strict=True)):
+            for part in (path, *path.parents):
+              info = part.stat()
+              if info.st_uid or info.st_mode & 0o022:
+                record["unsafePath"] = True
+                break
+        except (OSError, RuntimeError):
+          record["unsafePath"] = True
         found[home] = record
 
   for home in extra[:64]:
@@ -101,10 +131,13 @@ def installed_jdks(roots=("/usr/lib/jvm", "/usr/java", "/opt/java", "/var/lib/am
   for root in roots:
     try:
       with os.scandir(root) as entries:
-        for entry in entries:
+        for entry in sorted(entries, key=lambda item: item.path):
           if len(found) >= 64:
             break
           add(entry.path)
-    except OSError:
+    except FileNotFoundError:
       continue
+    except OSError as error:
+      logging.getLogger(__name__).warning("Cannot scan JDK directory %s: %s", root, error)
+      return None
   return [found[home] for home in sorted(found)]

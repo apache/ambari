@@ -58,7 +58,7 @@ class TestJavaInventory(TestCase):
     self.release.write_text('IMPLEMENTOR="Eclipse Adoptium"\nJAVA_VERSION="11.0.21"\n')
     with patch("ambari_agent.JavaInventory.subprocess.Popen") as process:
       self.assertEqual([{
-        "home": str(self.home), "major": 11, "version": "11.0.21", "vendor": "Eclipse Adoptium"
+        "unsafePath": True, "home": str(self.home), "major": 11, "version": "11.0.21", "vendor": "Eclipse Adoptium"
       }], installed_jdks([], [str(self.home)]))
       self.assertEqual(feature(str(self.home)), 11)
       process.assert_not_called()
@@ -72,13 +72,13 @@ class TestJavaInventory(TestCase):
 
   def test_legacy_version_without_vendor(self):
     self.release.write_text('JAVA_VERSION="1.8.0_392"')
-    self.assertEqual([{"home": str(self.home), "major": 8, "version": "1.8.0_392"}],
+    self.assertEqual([{"home": str(self.home), "major": 8, "version": "1.8.0_392", "unsafePath": True}],
                      installed_jdks([self.root]))
 
   def test_release_missing_on_verified_el7_jdk(self):
     self.release.unlink()
     with patch("ambari_agent.JavaInventory._el7_openjdk8", return_value=8):
-      self.assertEqual([{"home": str(self.home), "major": 8}], installed_jdks([self.root]))
+      self.assertEqual([{"home": str(self.home), "major": 8, "unsafePath": True}], installed_jdks([self.root]))
 
   def test_unsafe_or_unknown_release(self):
     self.release.chmod(0o666)
@@ -96,3 +96,42 @@ class TestJavaInventory(TestCase):
     self.javac.unlink()
     self.assertEqual([], installed_jdks([self.root]))
     self.assertIsNone(feature(str(self.home)))
+
+  def test_missing_and_empty_roots_are_not_scan_errors(self):
+    empty = self.root / "empty"
+    empty.mkdir()
+    self.assertEqual([], installed_jdks([empty, self.root / "missing"]))
+
+  def test_unreadable_root_makes_inventory_unknown(self):
+    with patch("os.scandir", side_effect=PermissionError("denied")):
+      with self.assertLogs("ambari_agent.JavaInventory", level="WARNING") as logs:
+        self.assertIsNone(installed_jdks([self.root]))
+      self.assertIn(str(self.root), logs.output[0])
+
+  def test_limit_is_stable_and_keeps_configured_homes(self):
+    from types import SimpleNamespace
+    paths = [SimpleNamespace(path="/jdk-%02d" % i) for i in range(64)]
+    paths.append(SimpleNamespace(path="/preferred"))
+    def record(home, fallback):
+      return {"home": home, "major": 17 if home == "/preferred" else 11}
+
+    with patch("ambari_agent.JavaInventory._installation", side_effect=record), patch("os.scandir") as scan:
+      def inventory(order, extra=()):
+        scan.return_value.__enter__.return_value = order
+        return installed_jdks(["/"], extra)
+
+      self.assertEqual(inventory(paths), inventory(paths[::-1]))
+      preferred = inventory(paths, ["/preferred"])
+      self.assertEqual(64, len(preferred))
+      self.assertIn("/preferred", [item["home"] for item in preferred])
+
+  def test_rpm_timeout_is_limited_to_one_attempt_per_scan(self):
+    import subprocess
+    self.release.unlink()
+    (self.root / "second").symlink_to(self.home)
+    with patch("ambari_agent.JavaInventory._el7_openjdk8",
+               side_effect=subprocess.TimeoutExpired("rpm", 3)) as rpm:
+      for count in (1, 2):
+        with self.assertLogs("ambari_agent.JavaInventory", level="WARNING"):
+          self.assertEqual([], installed_jdks([self.root], [str(self.home)]))
+        self.assertEqual(count, rpm.call_count)

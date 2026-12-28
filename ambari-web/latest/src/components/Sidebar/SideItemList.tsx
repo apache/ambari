@@ -93,7 +93,7 @@ const getSideItemList = (
     });
   }
   
-  if (isAuthorized("HOST.ADD_DELETE_COMPONENTS")) {
+  if (isAuthorized("HOST.VIEW_STATUS_INFO")) {
     adminChildren.push({
       id: SideItemLabels.JDK_MANAGEMENT,
       icon: <></>,
@@ -199,7 +199,7 @@ const getSideItemList = (
   // Only add Cluster Admin if user has any admin permissions
   // This matches Ember.js ui/app/views/main/menu.js logic
   const hasAnyAdminPermissions = havePermissions(
-    'HOST.ADD_DELETE_COMPONENTS, CLUSTER.TOGGLE_KERBEROS, CLUSTER.MODIFY_CONFIGS, SERVICE.START_STOP, '
+    'HOST.VIEW_STATUS_INFO, HOST.ADD_DELETE_COMPONENTS, CLUSTER.TOGGLE_KERBEROS, CLUSTER.MODIFY_CONFIGS, SERVICE.START_STOP, '
       + 'SERVICE.SET_SERVICE_USERS_GROUPS, CLUSTER.UPGRADE_DOWNGRADE_STACK, '
       + 'CLUSTER.VIEW_STACK_DETAILS',
   );

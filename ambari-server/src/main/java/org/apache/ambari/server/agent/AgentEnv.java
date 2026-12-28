@@ -41,6 +41,7 @@ public class AgentEnv {
     public Integer major;
     public String version;
     public String vendor;
+    public Boolean unsafePath;
   }
 
   private String[] resourceProtocols = new String[0];

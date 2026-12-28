@@ -411,6 +411,14 @@ const RoutesList: RouteObject[] = [
               },
               { path: "alerts/:alertId", element: <AlertDefinitionDetails /> },
               {
+                path: "admin/jdks",
+                element: (
+                  <ProtectedRoute requireAuthorization="HOST.VIEW_STATUS_INFO" redirectTo="/main/dashboard/metrics">
+                    <JdkManagement />
+                  </ProtectedRoute>
+                ),
+              },
+              {
                 path: "admin",
                 element: (
                   <AdminRouteGuard>
@@ -427,14 +435,6 @@ const RoutesList: RouteObject[] = [
                         redirectTo="/main/dashboard/metrics"
                       >
                         <StackAndVersions />
-                      </ProtectedRoute>
-                    ),
-                  },
-                  {
-                    path: "jdks",
-                    element: (
-                      <ProtectedRoute requireAuthorization="HOST.ADD_DELETE_COMPONENTS" redirectTo="/main/dashboard/metrics">
-                        <JdkManagement />
                       </ProtectedRoute>
                     ),
                   },

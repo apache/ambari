@@ -21,6 +21,7 @@ export type InstalledJdk = {
   major: number;
   version?: string;
   vendor?: string;
+  unsafePath?: boolean;
 };
 
 // Old agents omit the field. Only an explicit, valid empty array means no JDKs.
@@ -33,6 +34,7 @@ export function readInstalledJdks(env: unknown): InstalledJdk[] | undefined {
     if (!row || typeof row.home !== "string" || !row.home.startsWith("/") ||
         homes.has(row.home) || !Number.isSafeInteger(row.major) || row.major <= 0 ||
         (row.version != null && typeof row.version !== "string") ||
+        (row.unsafePath != null && typeof row.unsafePath !== "boolean") ||
         (row.vendor != null && typeof row.vendor !== "string")) return;
     homes.add(row.home);
   }

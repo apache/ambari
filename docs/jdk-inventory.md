@@ -18,7 +18,7 @@
 # JDK inventory
 
 Open **Cluster Admin > JDK Management** in the React UI to compare installed
-JDKs by host. The page requires `HOST.ADD_DELETE_COMPONENTS`. Inventory
+JDKs by host. The page requires `HOST.VIEW_STATUS_INFO`. Inventory
 itself uses the existing host API with its normal read permissions. Discovery
 works with preinstalled JDKs, even when no installation provider is enabled.
 
@@ -35,7 +35,10 @@ java_home_paths=/opt/company/jdk-11:/srv/java/jdk-17
 ```
 
 The agent considers the first 64 configured paths before scanning the
-standard directories. It reports at most 64 distinct paths. Aliases remain
+standard directories in order, sorting entries by path within each directory.
+Missing directories are skipped. Other directory scan errors are logged and
+make the inventory unknown for that report, even if some paths were readable.
+The agent reports at most 64 distinct paths. Aliases remain
 available because a common path can resolve to different directories on
 different hosts. Version distribution counts a host once per major version.
 
@@ -60,11 +63,16 @@ Each reporting host supplies `Hosts.last_agent_env.jdkInventory`, for example
 ```
 
 An empty array means the scan found no eligible JDK in these locations.
-A missing field means inventory is unknown. Offline hosts do not count
+A missing or null field means inventory is unknown. Offline hosts do not count
 toward the distribution. Refreshing the page reads the latest server
 snapshot. Changes on disk appear after registration or the next changed
 host status report. A service should validate the selected home on the
 target host before using it.
+
+An unsafePath flag identifies Java executables or parent directories that
+are writable by group or others, not root-owned, or could not be verified.
+These entries remain visible. A timeout stops only RPM fallback probes
+for that scan. Regular release-file discovery continues.
 
 Upgrade the server and Web UI, then update Linux agents to enable reporting.
 Older released agents omit this field. The server ignores the experimental

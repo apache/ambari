@@ -115,13 +115,13 @@ describe("Monitoring sidebar permissions", () => {
 });
 
 describe("JDK management access", () => {
-  it("requires host management independently of unrelated admin permissions", () => {
+  it("shows inventory to host viewers without requiring management access", () => {
     const hasEntry = (permission: string) => {
       const allowed = (keys: string) => keys.split(",").some(key => key.trim() === permission);
       return getSideItemList(allowed, allowed, {})
         .some(item => item.children.some(child => child.path === "/main/admin/jdks"));
     };
-    expect(hasEntry("HOST.ADD_DELETE_COMPONENTS")).toBe(true);
+    expect(hasEntry("HOST.VIEW_STATUS_INFO")).toBe(true);
     expect(hasEntry("CLUSTER.VIEW_STACK_DETAILS")).toBe(false);
   });
 });
