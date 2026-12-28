@@ -342,3 +342,10 @@ direct route use the same permission. Reading the page only requests the
 cluster hosts endpoint. `JdkManagement.test.tsx` covers missing and empty
 reports, version counts, offline hosts and retry. `SideItemList.test.tsx`
 checks that unrelated admin access does not expose the page.
+
+Installation is a separate, explicit action on the React page. The operator
+selects online hosts, queries their common providers and versions, then reviews
+the changes and confirms each plan. The page uses cluster requests and per-host
+task results. A missing provider leaves inventory readable. Service settings
+and restarts remain separate. `JdkManagement.test.tsx` covers the interaction
+with a second provider, cancellation and invalid task responses.
