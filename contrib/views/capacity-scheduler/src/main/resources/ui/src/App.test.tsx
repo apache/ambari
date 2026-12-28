@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import fixture from "./testData/legacy-scheduler-configuration.json";
 import type { CapacityApi } from "./api";
@@ -64,33 +64,58 @@ describe("Capacity Scheduler application", () => {
     expect(screen.getByText(/pending property change/)).toBeInTheDocument();
   });
 
-  const taggedPayload = (tag: string): ConfigurationPayload => ({
-    items: [{ ...(fixture as ConfigurationPayload).items![0], tag }],
-  });
+  const delayKey = "yarn.scheduler.capacity.node-locality-delay";
+  const maximumApplicationsKey = "yarn.scheduler.capacity.maximum-applications";
+
+  // Keeps the configuration like Ambari, which ignores a save with unchanged properties.
+  const makeServer = () => {
+    const initial = (fixture as ConfigurationPayload).items![0];
+    const state = { tag: initial.tag, properties: { ...initial.properties } as Record<string, string> };
+    const read = (): ConfigurationPayload => ({ items: [{ ...initial, tag: state.tag, properties: { ...state.properties } }] });
+    const change = (key: string, value: string) => {
+      state.properties[key] = value;
+      state.tag = "changed-elsewhere";
+    };
+    const api = makeApi();
+    vi.mocked(api.latest).mockImplementation(async () => read());
+    vi.mocked(api.save).mockImplementation(async (properties, _note, tag) => {
+      const keys = Object.keys(properties);
+      if (keys.length === Object.keys(state.properties).length && keys.every((key) => properties[key] === state.properties[key])) return;
+      state.properties = { ...properties };
+      state.tag = tag;
+    });
+    return { api, state, read, change };
+  };
 
   const editAndConfirmSave = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(await screen.findByRole("button", { name: "Scheduler" }));
     await user.type(screen.getByLabelText("Maximum applications"), "1");
     await user.click(screen.getByRole("button", { name: "Save and refresh" }));
-    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    await confirm(user);
   };
+  const confirm = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("button", { name: "Confirm" }));
+  const savedAndRefreshed = "Configuration saved and queue refresh requested.";
 
   it("saves and refreshes when the configuration is unchanged since it was loaded", async () => {
     const user = userEvent.setup();
-    const api = makeApi();
+    const { api, state } = makeServer();
     render(<App api={api} />);
     await editAndConfirmSave(user);
-    expect(await screen.findByText("Configuration saved and queue refresh requested.")).toBeInTheDocument();
+    expect(await screen.findByText(savedAndRefreshed)).toBeInTheDocument();
+    expect(state.properties[maximumApplicationsKey]).toBe("100001");
     expect(api.save).toHaveBeenCalledTimes(1);
     expect(api.refresh).toHaveBeenCalledTimes(1);
+    await editAndConfirmSave(user);
+    await waitFor(() => expect(api.refresh).toHaveBeenCalledTimes(2));
+    expect(api.save).toHaveBeenCalledTimes(2);
   });
 
   it("does not save when the configuration was changed elsewhere since it was loaded", async () => {
     const user = userEvent.setup();
-    const api = makeApi();
+    const { api, change } = makeServer();
     render(<App api={api} />);
     await screen.findByRole("heading", { name: "root" });
-    vi.mocked(api.latest).mockResolvedValue(taggedPayload("changed-elsewhere"));
+    change(delayKey, "80");
     await editAndConfirmSave(user);
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was saved");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -101,7 +126,7 @@ describe("Capacity Scheduler application", () => {
 
   it("does not save when the latest configuration cannot be read", async () => {
     const user = userEvent.setup();
-    const api = makeApi();
+    const { api } = makeServer();
     render(<App api={api} />);
     await screen.findByRole("heading", { name: "root" });
     vi.mocked(api.latest).mockRejectedValue(new Error("Server unavailable"));
@@ -110,37 +135,340 @@ describe("Capacity Scheduler application", () => {
     expect(api.save).not.toHaveBeenCalled();
   });
 
-  it("can retry repeatedly after the configuration was saved but the refresh failed", async () => {
+  it.each([
+    ["the tag is missing", (payload: ConfigurationPayload) => ({ items: [{ ...payload.items![0], tag: undefined }] })],
+    ["the tag is empty", (payload: ConfigurationPayload) => ({ items: [{ ...payload.items![0], tag: "" }] })],
+    ["there are several records", (payload: ConfigurationPayload) => ({ items: [payload.items![0], payload.items![0]] })],
+    ["there is no record", () => ({ items: [] })],
+  ])("does not save when %s", async (_name, broken) => {
     const user = userEvent.setup();
-    const api = makeApi();
-    // Only the first save creates a new tag. Ambari ignores a save with unchanged properties.
-    vi.mocked(api.save).mockImplementationOnce(async () => {
-      vi.mocked(api.latest).mockResolvedValue(taggedPayload("saved"));
-    });
+    const { api, read } = makeServer();
+    render(<App api={api} />);
+    await screen.findByRole("heading", { name: "root" });
+    vi.mocked(api.latest).mockImplementation(async () => broken(read()));
+    await editAndConfirmSave(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be verified. Nothing was saved.");
+    expect(screen.getByLabelText("Maximum applications")).toHaveValue(100001);
+    expect(api.save).not.toHaveBeenCalled();
+    expect(api.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("does not save when the loaded configuration had no tag (still missing: %s)", async (stillMissing) => {
+    const user = userEvent.setup();
+    const { api, read } = makeServer();
+    const untagged = async () => ({ items: [{ ...read().items![0], tag: undefined }] });
+    if (stillMissing) vi.mocked(api.latest).mockImplementation(untagged);
+    else vi.mocked(api.latest).mockImplementationOnce(untagged);
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be verified. Nothing was saved.");
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it("repeats only the refresh after the configuration was saved but the refresh failed", async () => {
+    const user = userEvent.setup();
+    const { api } = makeServer();
     vi.mocked(api.refresh)
       .mockRejectedValueOnce(new Error("First refresh failed"))
       .mockRejectedValueOnce(new Error("Second refresh failed"));
     render(<App api={api} />);
     await editAndConfirmSave(user);
     expect(await screen.findByText("First refresh failed")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    await confirm(user);
     expect(await screen.findByText("Second refresh failed")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Confirm" }));
-    expect(await screen.findByText("Configuration saved and queue refresh requested.")).toBeInTheDocument();
+    await confirm(user);
+    expect(await screen.findByText(savedAndRefreshed)).toBeInTheDocument();
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(api.refresh).toHaveBeenCalledTimes(3);
+  });
+
+  it("saves further edits made after the configuration was saved but the refresh failed", async () => {
+    const user = userEvent.setup();
+    const { api, state } = makeServer();
+    vi.mocked(api.refresh).mockRejectedValueOnce(new Error("Refresh failed"));
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("Refresh failed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await editAndConfirmSave(user);
+    expect(await screen.findByText(savedAndRefreshed)).toBeInTheDocument();
+    expect(state.properties[maximumApplicationsKey]).toBe("1000011");
+    expect(api.save).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a change made elsewhere between the save and its verification", async () => {
+    const user = userEvent.setup();
+    const { api, state, change } = makeServer();
+    const save = vi.mocked(api.save).getMockImplementation()!;
+    vi.mocked(api.save).mockImplementation(async (...args) => {
+      await save(...args);
+      change(delayKey, "80");
+    });
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("changed elsewhere afterwards");
+    await user.click(screen.getByRole("button", { name: "Save and refresh" }));
+    await confirm(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("changed elsewhere afterwards");
+    expect(state.properties[delayKey]).toBe("80");
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(api.refresh).not.toHaveBeenCalled();
+  });
+
+  it("keeps a change made elsewhere after the refresh failed", async () => {
+    const user = userEvent.setup();
+    const { api, state, change } = makeServer();
+    vi.mocked(api.refresh).mockRejectedValueOnce(new Error("Refresh failed"));
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("Refresh failed")).toBeInTheDocument();
+    change(delayKey, "80");
+    await confirm(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("changed elsewhere afterwards");
+    expect(state.properties[delayKey]).toBe("80");
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("detects a rollback to the previous version after the save", async () => {
+    const user = userEvent.setup();
+    const { api, state } = makeServer();
+    const previous = { ...state };
+    const save = vi.mocked(api.save).getMockImplementation()!;
+    vi.mocked(api.save).mockImplementation(async (...args) => {
+      await save(...args);
+      Object.assign(state, previous);
+    });
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("changed elsewhere afterwards");
+    expect(api.refresh).not.toHaveBeenCalled();
+  });
+
+  it("verifies the save again instead of repeating it when the read after it failed", async () => {
+    const user = userEvent.setup();
+    const { api, state } = makeServer();
+    const save = vi.mocked(api.save).getMockImplementation()!;
+    vi.mocked(api.save).mockImplementation(async (...args) => {
+      await save(...args);
+      vi.mocked(api.latest).mockRejectedValueOnce(new Error("Timed out"));
+    });
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Configuration was saved, but the current version could not be verified: Timed out");
+    expect(api.refresh).not.toHaveBeenCalled();
+    await confirm(user);
+    expect(await screen.findByText(savedAndRefreshed)).toBeInTheDocument();
+    expect(state.properties[maximumApplicationsKey]).toBe("100001");
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not repeat a save which was applied although its response was lost", async () => {
+    const user = userEvent.setup();
+    const { api, state } = makeServer();
+    const save = vi.mocked(api.save).getMockImplementation()!;
+    vi.mocked(api.save).mockImplementationOnce(async (...args) => {
+      await save(...args);
+      throw new Error("Timed out");
+    });
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("Timed out")).toBeInTheDocument();
+    expect(api.refresh).not.toHaveBeenCalled();
+    await confirm(user);
+    expect(await screen.findByText(savedAndRefreshed)).toBeInTheDocument();
+    expect(state.properties[maximumApplicationsKey]).toBe("100001");
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("repeats a save which was not applied", async () => {
+    const user = userEvent.setup();
+    const { api, state } = makeServer();
+    vi.mocked(api.save).mockRejectedValueOnce(new Error("Save failed"));
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("Save failed")).toBeInTheDocument();
+    await confirm(user);
+    expect(await screen.findByText(savedAndRefreshed)).toBeInTheDocument();
+    expect(state.properties[maximumApplicationsKey]).toBe("100001");
+    expect(api.save).toHaveBeenCalledTimes(2);
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a change made elsewhere after a save whose response was lost", async () => {
+    const user = userEvent.setup();
+    const { api, state, change } = makeServer();
+    const save = vi.mocked(api.save).getMockImplementation()!;
+    vi.mocked(api.save).mockImplementationOnce(async (...args) => {
+      await save(...args);
+      change(delayKey, "80");
+      throw new Error("Timed out");
+    });
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("Timed out")).toBeInTheDocument();
+    await confirm(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The save could not be confirmed, and the configuration was changed elsewhere.");
+    expect(state.properties[delayKey]).toBe("80");
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(api.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("discards to the saved values and can still refresh after the save (verified: %s)", async (verified) => {
+    const user = userEvent.setup();
+    const { api, state } = makeServer();
+    const save = vi.mocked(api.save).getMockImplementation()!;
+    if (verified) vi.mocked(api.refresh).mockRejectedValueOnce(new Error("Failed"));
+    else vi.mocked(api.save).mockImplementationOnce(async (...args) => {
+      await save(...args);
+      vi.mocked(api.latest).mockRejectedValueOnce(new Error("Failed"));
+    });
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText(/Failed/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.type(screen.getByLabelText("Maximum applications"), "2");
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByLabelText("Maximum applications")).toHaveValue(100001);
+    await user.click(screen.getByRole("button", { name: "Save and refresh" }));
+    await confirm(user);
+    expect(await screen.findByText(savedAndRefreshed)).toBeInTheDocument();
+    expect(state.properties[maximumApplicationsKey]).toBe("100001");
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Save and refresh" })).toBeDisabled();
+  });
+
+  // The first save is applied but its refresh fails, then further edits are submitted.
+  const saveTwiceWithFailedRefresh = async (user: ReturnType<typeof userEvent.setup>, api: CapacityApi, secondSave: CapacityApi["save"]) => {
+    vi.mocked(api.refresh).mockRejectedValueOnce(new Error("Refresh failed"));
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("Refresh failed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    vi.mocked(api.save).mockImplementationOnce(secondSave);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("Second save failed")).toBeInTheDocument();
+  };
+  const rejectSave = async () => { throw new Error("Second save failed"); };
+  const cancelAndDiscard = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+  };
+
+  it("can still refresh the first save after a second save was not applied and discarded", async () => {
+    const user = userEvent.setup();
+    const { api, state } = makeServer();
+    await saveTwiceWithFailedRefresh(user, api, rejectSave);
+    await cancelAndDiscard(user);
+    expect(screen.getByLabelText("Maximum applications")).toHaveValue(100001);
+    expect(screen.getByText(/Saved, but the last request did not complete/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save and refresh" }));
+    await confirm(user);
+    expect(await screen.findByText(savedAndRefreshed)).toBeInTheDocument();
+    expect(state.properties[maximumApplicationsKey]).toBe("100001");
+    expect(api.save).toHaveBeenCalledTimes(2);
+    expect(api.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("repeats a second save which was not applied", async () => {
+    const user = userEvent.setup();
+    const { api, state } = makeServer();
+    await saveTwiceWithFailedRefresh(user, api, rejectSave);
+    await confirm(user);
+    expect(await screen.findByText(savedAndRefreshed)).toBeInTheDocument();
+    expect(state.properties[maximumApplicationsKey]).toBe("1000011");
     expect(api.save).toHaveBeenCalledTimes(3);
+    expect(api.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("restores the first save if the discarded second save was applied although its response was lost", async () => {
+    const user = userEvent.setup();
+    const { api, state } = makeServer();
+    const save = vi.mocked(api.save).getMockImplementation()!;
+    await saveTwiceWithFailedRefresh(user, api, async (...args) => {
+      await save(...args);
+      throw new Error("Second save failed");
+    });
+    expect(state.properties[maximumApplicationsKey]).toBe("1000011");
+    await cancelAndDiscard(user);
+    await user.click(screen.getByRole("button", { name: "Save and refresh" }));
+    await confirm(user);
+    expect(await screen.findByText(savedAndRefreshed)).toBeInTheDocument();
+    expect(screen.getByLabelText("Maximum applications")).toHaveValue(100001);
+    expect(state.properties[maximumApplicationsKey]).toBe("100001");
+    expect(api.save).toHaveBeenCalledTimes(3);
+    expect(api.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a change made elsewhere after a second save was not applied and discarded", async () => {
+    const user = userEvent.setup();
+    const { api, state, change } = makeServer();
+    await saveTwiceWithFailedRefresh(user, api, rejectSave);
+    await cancelAndDiscard(user);
+    change(delayKey, "80");
+    await user.click(screen.getByRole("button", { name: "Save and refresh" }));
+    await confirm(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("changed elsewhere");
+    expect(state.properties[delayKey]).toBe("80");
+    expect(api.save).toHaveBeenCalledTimes(2);
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not offer a retry after the only save was not applied and discarded", async () => {
+    const user = userEvent.setup();
+    const { api } = makeServer();
+    vi.mocked(api.save).mockRejectedValueOnce(new Error("Save failed"));
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("Save failed")).toBeInTheDocument();
+    await cancelAndDiscard(user);
+    expect(screen.getByText("Configuration is unchanged")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save and refresh" })).toBeDisabled();
+  });
+
+  it("does not offer a retry for another version loaded after the refresh failed", async () => {
+    const user = userEvent.setup();
+    const { api, state } = makeServer();
+    vi.mocked(api.refresh).mockRejectedValueOnce(new Error("Refresh failed"));
+    vi.mocked(api.versions).mockResolvedValue([{ tag: "version1", version: 6 }]);
+    vi.mocked(api.byTag).mockResolvedValue({ items: [{ ...(fixture as ConfigurationPayload).items![0], tag: "version1" }] });
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("Refresh failed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Advanced" }));
+    await user.click(screen.getByRole("button", { name: /v6/ }));
+    await screen.findByText(/Loaded version1/);
+    expect(screen.getByText("Configuration is unchanged")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save and refresh" })).toBeDisabled();
+    expect(state.properties[maximumApplicationsKey]).toBe("100001");
+  });
+
+  it("refreshes when Ambari keeps the previous tag because the properties are unchanged", async () => {
+    const user = userEvent.setup();
+    const { api, state } = makeServer();
+    const previousTag = state.tag;
+    vi.mocked(api.save).mockImplementation(async (properties) => { state.properties = { ...properties }; });
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText(savedAndRefreshed)).toBeInTheDocument();
+    expect(state.tag).toBe(previousTag);
+    expect(api.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("saves an older version loaded from the history as a new version", async () => {
     const user = userEvent.setup();
-    const api = makeApi();
+    const { api } = makeServer();
     vi.mocked(api.versions).mockResolvedValue([{ tag: "version1", version: 6 }]);
-    vi.mocked(api.byTag).mockResolvedValue(taggedPayload("version1"));
+    vi.mocked(api.byTag).mockResolvedValue({ items: [{ ...(fixture as ConfigurationPayload).items![0], tag: "version1" }] });
     render(<App api={api} />);
     await user.click(await screen.findByRole("button", { name: "Advanced" }));
     await user.click(screen.getByRole("button", { name: /v6/ }));
     await screen.findByText(/Loaded version1/);
     await editAndConfirmSave(user);
-    expect(await screen.findByText("Configuration saved and queue refresh requested.")).toBeInTheDocument();
+    expect(await screen.findByText(savedAndRefreshed)).toBeInTheDocument();
     expect(api.save).toHaveBeenCalledTimes(1);
   });
 
