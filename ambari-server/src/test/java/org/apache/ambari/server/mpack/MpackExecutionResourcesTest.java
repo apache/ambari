@@ -33,6 +33,7 @@ import org.apache.ambari.server.Role;
 import org.apache.ambari.server.agent.ExecutionCommand;
 import org.apache.ambari.server.api.services.AmbariMetaInfo;
 import org.apache.ambari.server.configuration.Configuration;
+import org.apache.ambari.server.stack.StackManager;
 import org.apache.ambari.server.state.Cluster;
 import org.apache.ambari.server.state.Clusters;
 import org.apache.ambari.server.state.Service;
@@ -96,21 +97,27 @@ public class MpackExecutionResourcesTest {
   @Test
   public void serverActionWithEmptyServiceNameUsesClusterDefinitionContext() throws Exception {
     String snapshotId = "a".repeat(64);
+    MpackSnapshots.Snapshot snapshot = new MpackSnapshots.Snapshot(1, snapshotId, null,
+        List.of(), List.of(), Map.of(), Map.of());
     MpackRuntime runtime = new MpackRuntime();
     runtime.writeLock().lock();
     try {
-      runtime.restore(new MpackSnapshots.Snapshot(1, snapshotId, null,
-          List.of(), List.of(), Map.of(), Map.of()), null);
+      runtime.restore(snapshot, null);
     } finally {
       runtime.writeLock().unlock();
     }
     MpackExecutionResources resources = new MpackExecutionResources(runtime, mock(Configuration.class));
     Clusters clusters = mock(Clusters.class);
     Cluster cluster = mock(Cluster.class);
+    StackId stack = new StackId("BASE", "1.0");
     when(clusters.getCluster("test")).thenReturn(cluster);
-    when(cluster.getDesiredStackVersion()).thenReturn(new StackId("BASE", "1.0"));
+    when(cluster.getDesiredStackVersion()).thenReturn(stack);
     AmbariMetaInfo metadata = mock(AmbariMetaInfo.class);
+    StackManager stackManager = mock(StackManager.class);
+    when(metadata.getStackManager()).thenReturn(stackManager);
     MpackPlanner planner = mock(MpackPlanner.class);
+    String identity = "b".repeat(64);
+    when(planner.executionIdentity(snapshot, stackManager, stack, null)).thenReturn(identity);
     MpackSnapshots snapshots = mock(MpackSnapshots.class);
     MpackActivationTest.inject(resources, "clusters", (Provider<Clusters>) () -> clusters);
     MpackActivationTest.inject(resources, "metadata", (Provider<AmbariMetaInfo>) () -> metadata);
@@ -126,6 +133,8 @@ public class MpackExecutionResourcesTest {
 
     assertEquals(snapshotId, command.getCommandParams().get(MpackExecutionResources.SNAPSHOT_ID));
     assertTrue(command.getCommandParams().containsKey(MpackExecutionResources.EXECUTION_ID));
+    assertEquals(identity, command.getCommandParams().get(MpackExecutionResources.DEFINITION_IDENTITY));
     verify(cluster, never()).getService("");
+    verify(planner).executionIdentity(snapshot, stackManager, stack, null);
   }
 }
