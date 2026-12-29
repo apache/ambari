@@ -138,6 +138,8 @@ describe("Capacity Scheduler application", () => {
   it.each([
     ["the tag is missing", (payload: ConfigurationPayload) => ({ items: [{ ...payload.items![0], tag: undefined }] })],
     ["the tag is empty", (payload: ConfigurationPayload) => ({ items: [{ ...payload.items![0], tag: "" }] })],
+    ["the tag is blank", (payload: ConfigurationPayload) => ({ items: [{ ...payload.items![0], tag: "   " }] })],
+    ["the tag is not a string", (payload: ConfigurationPayload) => ({ items: [{ ...payload.items![0], tag: 123 as unknown as string }] })],
     ["there are several records", (payload: ConfigurationPayload) => ({ items: [payload.items![0], payload.items![0]] })],
     ["there is no record", () => ({ items: [] })],
   ])("does not save when %s", async (_name, broken) => {
@@ -153,12 +155,19 @@ describe("Capacity Scheduler application", () => {
     expect(api.refresh).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])("does not save when the loaded configuration had no tag (still missing: %s)", async (stillMissing) => {
+  it.each([
+    [undefined, true],
+    [undefined, false],
+    ["   ", true],
+    ["   ", false],
+    [123, true],
+    [123, false],
+  ])("does not save when the loaded configuration had the invalid tag %j (still invalid: %s)", async (tag, stillInvalid) => {
     const user = userEvent.setup();
     const { api, read } = makeServer();
-    const untagged = async () => ({ items: [{ ...read().items![0], tag: undefined }] });
-    if (stillMissing) vi.mocked(api.latest).mockImplementation(untagged);
-    else vi.mocked(api.latest).mockImplementationOnce(untagged);
+    const invalid = async () => ({ items: [{ ...read().items![0], tag: tag as string | undefined }] });
+    if (stillInvalid) vi.mocked(api.latest).mockImplementation(invalid);
+    else vi.mocked(api.latest).mockImplementationOnce(invalid);
     render(<App api={api} />);
     await editAndConfirmSave(user);
     expect(await screen.findByRole("alert")).toHaveTextContent("could not be verified. Nothing was saved.");
@@ -314,6 +323,93 @@ describe("Capacity Scheduler application", () => {
     expect(state.properties[delayKey]).toBe("80");
     expect(api.save).toHaveBeenCalledTimes(1);
     expect(api.refresh).not.toHaveBeenCalled();
+  });
+
+  it("keeps a change saved elsewhere under the same tag as a rejected save", async () => {
+    const user = userEvent.setup();
+    const { api, state, change } = makeServer();
+    vi.mocked(api.save).mockImplementationOnce(async (_properties, _note, tag) => {
+      change(delayKey, "80");
+      state.tag = tag;
+      throw new Error("Duplicate tag");
+    });
+    render(<App api={api} />);
+    await editAndConfirmSave(user);
+    expect(await screen.findByText("Duplicate tag")).toBeInTheDocument();
+    await confirm(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The save could not be confirmed, and the configuration was changed elsewhere.");
+    expect(state.properties[delayKey]).toBe("80");
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(api.refresh).not.toHaveBeenCalled();
+  });
+
+  const chooseSaveOption = async (user: ReturnType<typeof userEvent.setup>, option: string) => {
+    await user.click(screen.getByRole("button", { name: "More save options" }));
+    await user.click(screen.getByRole("button", { name: option }));
+    await confirm(user);
+  };
+  const editMaximumApplications = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: "Scheduler" }));
+    await user.type(screen.getByLabelText("Maximum applications"), "1");
+  };
+  const failFirstVerification = (api: CapacityApi) => {
+    const save = vi.mocked(api.save).getMockImplementation()!;
+    vi.mocked(api.save).mockImplementationOnce(async (...args) => {
+      await save(...args);
+      vi.mocked(api.latest).mockRejectedValueOnce(new Error("Timed out"));
+    });
+  };
+
+  it("offers the restart again after it failed and the dialog was closed", async () => {
+    const user = userEvent.setup();
+    const { api } = makeServer();
+    vi.mocked(api.restart).mockRejectedValueOnce(new Error("Restart failed"));
+    render(<App api={api} />);
+    await editMaximumApplications(user);
+    await chooseSaveOption(user, "Save and restart ResourceManager");
+    expect(await screen.findByText("Restart failed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    // Further edits must not replace the pending restart with a refresh either.
+    await user.type(screen.getByLabelText("Maximum applications"), "2");
+    expect(screen.getByRole("button", { name: "Save and restart" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    await user.click(screen.getByRole("button", { name: "Save and restart" }));
+    await confirm(user);
+    expect(await screen.findByText("Configuration saved and ResourceManager restart requested.")).toBeInTheDocument();
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(api.restart).toHaveBeenCalledTimes(2);
+    expect(api.refresh).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Save and refresh" })).toBeDisabled();
+  });
+
+  it.each([
+    ["a scheduler edit", editMaximumApplications],
+    ["a queue hierarchy change", async (user: ReturnType<typeof userEvent.setup>) => {
+      await screen.findByRole("heading", { name: "root" });
+      await user.click((await screen.findAllByTitle("Add child queue")).at(-1)!);
+      await user.type(screen.getByLabelText("Queue name"), "NewQueue");
+      await user.click(screen.getByRole("button", { name: "Add queue" }));
+      expect(screen.getByRole("button", { name: "Save and restart" })).toBeEnabled();
+    }],
+  ])("only verifies again after saving %s without a refresh or restart", async (_name, edit) => {
+    const user = userEvent.setup();
+    const { api } = makeServer();
+    // Queues can be added below a leaf queue while the ResourceManager is offline.
+    vi.mocked(api.rmQueues).mockRejectedValue(new Error("Offline"));
+    failFirstVerification(api);
+    render(<App api={api} />);
+    await edit(user);
+    await chooseSaveOption(user, "Save only");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Timed out");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Saved, but the saved version could not be verified. Save again to verify it.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save only" }));
+    await confirm(user);
+    expect(await screen.findByText("Configuration saved.")).toBeInTheDocument();
+    expect(screen.getByText("Configuration is unchanged")).toBeInTheDocument();
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(api.refresh).not.toHaveBeenCalled();
+    expect(api.restart).not.toHaveBeenCalled();
   });
 
   it.each([true, false])("discards to the saved values and can still refresh after the save (verified: %s)", async (verified) => {
