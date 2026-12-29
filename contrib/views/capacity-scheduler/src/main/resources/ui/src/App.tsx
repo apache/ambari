@@ -50,7 +50,7 @@ import type { CapacityModel, ConfigurationPayload, Properties, RuntimeInfo, Sche
 type Tab = "queues" | "scheduler" | "mappings" | "advanced";
 type SaveMode = "save" | "refresh" | "restart";
 // The last save sent to the server. It is not confirmed until its response arrives.
-type Submission = { tag: string; previousTag: string; properties: Properties; confirmed: boolean };
+type Submission = { tag: string; previousTag: string; properties: Properties; mode: SaveMode; confirmed: boolean };
 type SaveOutcome = "none" | "unconfirmed" | "saved";
 
 const saveModeLabels: Record<SaveMode, string> = { save: "Save only", refresh: "Save and refresh", restart: "Save and restart" };
@@ -226,8 +226,11 @@ export default function App({ api = defaultApi }: { api?: CapacityApi }) {
     ? loadedModel.queues.find((queue) => queue.path === selected.sourcePath)
     : undefined;
   const mustRestart = requiresRestart(model);
-  // A retry repeats the pending mode. Further edits must not replace a pending restart with a refresh.
-  const primaryMode: SaveMode = !dirty && pendingMode ? pendingMode : mustRestart || pendingMode === "restart" ? "restart" : "refresh";
+  // Further edits must not replace a pending restart with a refresh.
+  const defaultMode: SaveMode = mustRestart || pendingMode === "restart" ? "restart" : "refresh";
+  // A retry repeats the selected mode, also if the save of the same draft was not confirmed.
+  const submittedMode = lastSubmission && propertiesMatch(lastSubmission.properties, properties) ? lastSubmission.mode : null;
+  const primaryMode = (dirty ? submittedMode : pendingMode) ?? defaultMode;
   const invalidPaths = new Set(issues.map((issue) => issue.path));
   const schedulerIssues = issues.filter((issue) => issue.path === "scheduler");
 
@@ -313,7 +316,7 @@ export default function App({ api = defaultApi }: { api?: CapacityApi }) {
       let latest = await readExpectedConfiguration(currentTag, lastSubmission);
       // A retry finds its properties on the server already and only repeats the refresh or restart.
       const alreadySaved = propertyDiff(revisionProperties(latest), properties).length === 0;
-      const submission = { tag: `version${Date.now()}`, previousTag: revisionTag(latest), properties, confirmed: false };
+      const submission = { tag: `version${Date.now()}`, previousTag: revisionTag(latest), properties, mode: saveMode, confirmed: false };
       if (!alreadySaved) {
         setLastSubmission(submission);
         await api.save(properties, configNote, submission.tag);

@@ -412,6 +412,35 @@ describe("Capacity Scheduler application", () => {
     expect(api.restart).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["Save only", "Save only", "Configuration saved.", 0],
+    ["Save and restart ResourceManager", "Save and restart", "Configuration saved and ResourceManager restart requested.", 1],
+  ])("offers %s again after the response of the save was lost and the dialog was closed", async (option, button, notice, restarts) => {
+    const user = userEvent.setup();
+    const { api } = makeServer();
+    const save = vi.mocked(api.save).getMockImplementation()!;
+    vi.mocked(api.save).mockImplementationOnce(async (...args) => {
+      await save(...args);
+      throw new Error("Timed out");
+    });
+    render(<App api={api} />);
+    await editMaximumApplications(user);
+    await chooseSaveOption(user, option);
+    expect(await screen.findByText("Timed out")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: button })).toBeEnabled();
+    // A different draft is a new save, which starts with the default mode.
+    await user.type(screen.getByLabelText("Maximum applications"), "2");
+    expect(screen.getByRole("button", { name: "Save and refresh" })).toBeEnabled();
+    await user.type(screen.getByLabelText("Maximum applications"), "{Backspace}");
+    await user.click(screen.getByRole("button", { name: button }));
+    await confirm(user);
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(api.restart).toHaveBeenCalledTimes(restarts);
+    expect(api.refresh).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])("discards to the saved values and can still refresh after the save (verified: %s)", async (verified) => {
     const user = userEvent.setup();
     const { api, state } = makeServer();
