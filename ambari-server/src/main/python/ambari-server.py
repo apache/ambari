@@ -1381,6 +1381,7 @@ def init_action_parser(action, parser):
     UNINSTALL_MPACK_ACTION: init_uninstall_mpack_parser_options,
     UPGRADE_MPACK_ACTION: init_upgrade_mpack_parser_options,
     PAM_SETUP_ACTION: init_pam_setup_parser_options,
+    MIGRATE_LDAP_PAM_ACTION: init_empty_parser_options,
     KERBEROS_SETUP_ACTION: init_kerberos_setup_parser_options,
     SETUP_TPROXY_ACTION: init_tproxy_setup_parser_options,
   }
