@@ -373,6 +373,12 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
   const [stackLevelConfigs, setStackLevelConfigs] = useState<any>(
     getStepData("CONFIGURATION", "stackLevelConfigs") || {}
   );
+  // A projected checkpoint keeps the user's values but not the stack catalogs or themes. Until
+  // those reload, rebuilding the metadata would merge saved values into an empty tree.
+  const catalogRestorePending = useRef(
+    !isEmpty(storedConfigProperties)
+      && (isEmpty(configs) || isEmpty(stackLevelConfigs) || isEmpty(themes))
+  );
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedTab, setSelectedTab] = useState<string>(() =>
     !isEmpty(storedConfigProperties)
@@ -1355,6 +1361,22 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
       }
     }
   }, [configs, stackLevelConfigs, propertyValues, themesSettled, wizardName]);
+
+  useEffect(() => {
+    if (!catalogRestorePending.current || !themesSettled) {
+      return;
+    }
+    // Rebuild from this render's catalogs and current values, then merge the saved edits.
+    const catalogsReady = !isEmpty(themes)
+      && !isEmpty(configs)
+      && !isEmpty(stackLevelConfigs)
+      && (wizardName !== "addService" || !isEmpty(propertyValues));
+    if (!catalogsReady) {
+      return;
+    }
+    catalogRestorePending.current = false;
+    getConfigProperties(themes, true);
+  }, [themes, configs, stackLevelConfigs, propertyValues, themesSettled, wizardName]);
 
   useEffect(() => {
     if (!isEmpty(configProperties)) {
@@ -2740,7 +2762,9 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
       const notice = classifyDefaultThemeResponse(response, conditionServices);
       setThemes(response);
       setThemeLoadNotice(notice);
-      if (!isEmpty(configPropertiesRef.current)) {
+      // While a restored checkpoint waits for its catalogs, the effect below rebuilds once they
+      // are loaded; calling getConfigProperties here would use this render's empty catalogs.
+      if (!catalogRestorePending.current && !isEmpty(configPropertiesRef.current)) {
         await getConfigProperties(response, true, requestId);
       }
     } catch (error: any) {
