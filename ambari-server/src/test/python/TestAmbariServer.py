@@ -911,6 +911,33 @@ class TestAmbariServer(TestCase):
       sys.argv = tmp_argv
 
   @patch.object(OSCheck, "os_distribution", new=MagicMock(return_value=os_distro_value))
+  def test_init_upgrade_parser_options(self):
+    parser = _ambari_server_.argparse.ArgumentParser()
+    _ambari_server_.init_upgrade_parser_options(parser)
+
+    options = parser.parse_args(["--ambari-java-home", "/usr/lib/jvm/java-17"])
+    self.assertEqual("/usr/lib/jvm/java-17", options.ambari_java_home)
+
+    options = parser.parse_args([])
+    self.assertIsNone(options.ambari_java_home)
+
+  @patch.object(OSCheck, "os_distribution", new=MagicMock(return_value=os_distro_value))
+  @patch.object(_ambari_server_, "main")
+  def test_help_exits_cleanly_for_every_action(self, main_mock):
+    actions = sorted(_ambari_server_.create_user_action_map([], MagicMock()))
+    self.assertTrue(actions)
+    for action in actions:
+      with self.subTest(action=action):
+        with patch.object(sys, "argv", ["ambari-server", action, "--help"]), patch(
+          "sys.stdout", new_callable=io.StringIO
+        ) as stdout, patch("sys.stderr", new_callable=io.StringIO):
+          with self.assertRaises(SystemExit) as cm:
+            _ambari_server_.mainBody()
+        self.assertEqual(0, cm.exception.code)
+        self.assertIn("--verbose", stdout.getvalue())
+    self.assertFalse(main_mock.called)
+
+  @patch.object(OSCheck, "os_distribution", new=MagicMock(return_value=os_distro_value))
   @patch.object(_ambari_server_, "setup")
   @patch.object(_ambari_server_, "start")
   @patch.object(_ambari_server_, "is_server_runing")
