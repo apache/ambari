@@ -70,6 +70,15 @@ class TestJavaInventory(TestCase):
     self.assertEqual([str(alias), str(self.home)], [item["home"] for item in records])
     self.assertEqual([11, 11], [item["major"] for item in records])
 
+  def test_crlf_and_duplicate_versions(self):
+    line = b'JAVA_VERSION="17.0.12"\r\n'
+    self.release.write_bytes(line * 2)
+    self.assertEqual(feature(str(self.home)), 17)
+    for other in (b'JAVA_VERSION="17.0.13"', b'JAVA_VERSION="11"', b'JAVA_VERSION=invalid', b'x' * 65536):
+      self.release.write_bytes(line + other)
+      self.assertIsNone(feature(str(self.home)))
+      self.assertEqual([], installed_jdks([], [str(self.home)]))
+
   def test_legacy_version_without_vendor(self):
     self.release.write_text('JAVA_VERSION="1.8.0_392"')
     self.assertEqual([{"home": str(self.home), "major": 8, "version": "1.8.0_392", "unsafePath": True}],

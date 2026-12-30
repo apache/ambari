@@ -356,8 +356,21 @@ if [ -z "$ambari_java_major" ]; then
     echo "Cannot determine Java version at $JAVA_HOME: missing executable" >&amp;2
     exit 1
   fi
-  if [ -f "$JAVA_HOME/release" ]; then
-    ambari_java_version=$(awk -F'"' '/^JAVA_VERSION="[^"]+"$/ {print $2}' "$JAVA_HOME/release")
+  if [ -e "$JAVA_HOME/release" ] || [ -L "$JAVA_HOME/release" ]; then
+    # As in JavaInventory, accept CRLF and require one distinct JAVA_VERSION.
+    if [ ! -f "$JAVA_HOME/release" ] || ! [ "$(stat -Lc %s "$JAVA_HOME/release")" -le 65536 ] ||
+       ! ambari_java_version=$(awk -F'"' '
+      /^JAVA_VERSION=/ {
+        sub(/\r$/, "")
+        if ($0 !~ /^JAVA_VERSION="[^"]+"$/ || (previous != "" &amp;&amp; previous != $0)) exit 1
+        previous = $0
+        version = $2
+      }
+      END {print version}
+    ' "$JAVA_HOME/release"); then
+      echo "Cannot determine supported Java version at $JAVA_HOME: invalid release file" >&amp;2
+      exit 1
+    fi
   else
     # Older installations may lack release metadata. Ignore wrapper diagnostics.
     if ! ambari_java_info=$("$JAVA_HOME/bin/java" -version 2>&amp;1); then
@@ -366,7 +379,7 @@ if [ -z "$ambari_java_major" ]; then
     fi
     ambari_java_version=$(printf '%s\n' "$ambari_java_info" | awk -F'"' '/^(openjdk|java) version "[^"]+"([[:space:]]|$)/ {print $2}')
   fi
-  if [[ "$ambari_java_version" =~ ^(1\.)?([1-9][0-9]{0,2})([._+-][a-zA-Z0-9._+-]+)?$ ]]; then
+  if [[ "$ambari_java_version" =~ ^(1\.)?([1-9][0-9]{0,2})([._+-][a-zA-Z0-9._+-]{1,96})?$ ]]; then
     ambari_java_major="${BASH_REMATCH[2]}"
   fi
 fi

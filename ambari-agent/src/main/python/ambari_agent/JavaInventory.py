@@ -65,15 +65,20 @@ def _installation(home, fallback=_el7_openjdk8):
       metadata = os.fstat(stream.fileno())
       if not stat.S_ISREG(metadata.st_mode) or metadata.st_mode & 0o022:
         return None
-      data = stream.read(65536)
+      data = stream.read(65537)
+      if len(data) > 65536:
+        return None
   except FileNotFoundError:
     major = None if os.path.lexists(release) else fallback(home)
     return {"home": home, "major": major} if major else None
   except OSError:
     return None
 
-  match = re.search(
-    rb'^JAVA_VERSION="((?:1\.)?([1-9][0-9]{0,2})(?:[._+-][a-zA-Z0-9._+-]{1,96})?)"\r?$', data, re.M
+  versions = set(re.findall(rb'^JAVA_VERSION=([^\n]*)$', data.replace(b"\r\n", b"\n"), re.M))
+  if len(versions) != 1:
+    return None
+  match = re.fullmatch(
+    rb'"((?:1\.)?([1-9][0-9]{0,2})(?:[._+-][a-zA-Z0-9._+-]{1,96})?)"', versions.pop()
   )
   if not match:
     return None

@@ -150,7 +150,7 @@ class TestHdfsJava(unittest.TestCase):
         binary.chmod(0o755)
         env = {"JAVA_HOME": directory}
         release = Path(directory, "release")
-        for metadata in (None, 'JAVA_VERSION="17.0.12"\n'):
+        for metadata in (None, 'JAVA_VERSION="17.0.12"\n', 'JAVA_VERSION="17.0.12"\r\n' * 2):
           if metadata:
             release.write_text(metadata)
             binary.write_text("#!/bin/sh\nexit 1\n")
@@ -162,7 +162,11 @@ class TestHdfsJava(unittest.TestCase):
         output = subprocess.check_output(["bash", "-ec", script], text=True, env=env)
         self.assertIn("-Xloggc:", output)
         self.assertNotIn("--add-opens=", output)
-        for metadata in ('JAVA_VERSION="unknown"\n', 'JAVA_VERSION="11"\nJAVA_VERSION="17"\n', None):
+        binary.write_text("#!/bin/sh\necho 'openjdk version \"17.0.12\"' >&2\n")
+        for metadata in ('JAVA_VERSION="unknown"\n', 'JAVA_VERSION="11"\nJAVA_VERSION="17"\n',
+                         'JAVA_VERSION="17.0.12"\r\nJAVA_VERSION="17.0.13"\r\n',
+                         'JAVA_VERSION="17"\nJAVA_VERSION=invalid\n',
+                         'JAVA_VERSION="17"\n' + 'x' * 65536, None):
           if metadata:
             release.write_text(metadata)
           else:
