@@ -405,6 +405,21 @@ def service(
     if running is not None:
       return
 
+    if name in ("namenode", "secondarynamenode", "datanode"):
+      from hdfs_java import daemon_java_env, java_check_command
+
+      selected = daemon_java_env(params.config["configurations"]["hadoop-env"], name)
+      hadoop_env_exports.update(selected)
+      if selected:
+        # Load the rendered file as the launcher user, in a disposable shell.
+        Execute(
+          java_check_command(params.hadoop_conf_dir),
+          environment=hadoop_env_exports,
+          timeout=30,
+          timeout_kill_strategy=TerminateStrategy.KILL_PROCESS_GROUP,
+          **execute_as,
+        )
+
     try:
       Execute(
         daemon_cmd,

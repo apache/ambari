@@ -25,6 +25,7 @@ import { ServiceContext } from "../../store/ServiceContext";
 import type { ConfigPropertiesType } from "../CommonConfigs/types";
 
 const mocks = vi.hoisted(() => ({
+  request: vi.fn(),
   getConfigValues: vi.fn(),
   getServiceConfigurations: vi.fn(),
   getTheme: vi.fn(),
@@ -43,6 +44,8 @@ vi.mock("react-router-dom", async () => {
     useBlocker: () => ({ state: "unblocked", proceed: vi.fn() }),
   };
 });
+
+vi.mock("../../api/config/axiosConfig", () => ({ ambariApi: { request: mocks.request } }));
 
 vi.mock("../../api/configsApi", () => ({
   default: {
@@ -93,7 +96,8 @@ vi.mock("../ConfigVersions/VersionsList", () => ({
 }));
 
 vi.mock("../CommonConfigs/ChooseConfigGroup", () => ({
-  default: () => <div>Default group</div>,
+  default: ({ onConfigGroupChange }: { onConfigGroupChange: (name: string) => void }) =>
+    <div>Default group<button onClick={() => onConfigGroupChange("Blue")}>Select Blue</button></div>,
 }));
 
 vi.mock("../ConfigGroups/AddToConfigGroupModal", () => ({
@@ -359,6 +363,7 @@ describe("Service Configs Theme loading", () => {
     expect(screen.getByTestId("property-value").textContent).toBe(
       "active-value"
     );
+    expect(mocks.request).not.toHaveBeenCalled();
     expect(mocks.getTheme).toHaveBeenCalledTimes(1);
     expect(mocks.getTheme).toHaveBeenCalledWith("HDP", "3.1", "HDFS");
     expect(mocks.getServiceConfigurations).toHaveBeenCalledWith(
@@ -366,6 +371,69 @@ describe("Service Configs Theme loading", () => {
       "3.1",
       "HDFS,YARN"
     );
+  });
+
+  it("warns about incomplete metadata without blocking the form", async () => {
+    const metadata = structuredClone(stackConfigurations);
+    const configs = metadata.items[0].configurations;
+    for (const suffix of ["home"]) {
+      configs.push({
+        StackConfigurations: { ...configs[0].StackConfigurations,
+          property_name: "hdfs_jdk_" + suffix, property_value: "inherit",
+          property_value_attributes: { type: suffix === "home" ? "jdk-selector" : "string", visible: true } },
+        dependencies: [],
+      });
+    }
+    mocks.getServiceConfigurations.mockResolvedValue(metadata);
+    renderServiceConfigs();
+    expect(await screen.findByText(/Incomplete JDK declaration/)).toBeTruthy();
+    expect(screen.queryByLabelText("hdfs_jdk_home")).toBeNull();
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("uses the current Blue version independently of Default and hides the picker on older versions", async () => {
+    const metadata = structuredClone(stackConfigurations);
+    const configs = metadata.items[0].configurations;
+    for (const suffix of ["home", "major"]) {
+      configs.push({
+        StackConfigurations: { ...configs[0].StackConfigurations,
+          property_name: "hdfs_jdk_" + suffix, property_value: "inherit",
+          property_value_attributes: { type: suffix === "home" ? "jdk-selector" : "string", visible: true } },
+        dependencies: [],
+      });
+    }
+    const blue = { ...propertyValues.items[0], group_name: "Blue", service_config_version: 2 };
+    const current = { items: [...propertyValues.items, blue] };
+    mocks.getConfigValues.mockResolvedValue(current);
+    mocks.getVersionConfigValues.mockResolvedValue(current);
+    mocks.getServiceConfigurations.mockResolvedValue(metadata);
+    mocks.request.mockResolvedValue({ data: { items: [] } });
+    renderServiceConfigs();
+    await screen.findByLabelText("hdfs_jdk_home");
+    fireEvent.click(screen.getByText("Select Blue"));
+    fireEvent.click(screen.getByText("Load version 2"));
+    await waitFor(() => expect((screen.getByLabelText("hdfs_jdk_home") as HTMLSelectElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText("hdfs_jdk_home"), { target: { value: "" } });
+    fireEvent.click(screen.getByText("Load version 1"));
+    await waitFor(() => expect(screen.queryByLabelText("hdfs_jdk_home")).toBeNull());
+  });
+
+  it("requests inventory only for declared selectors, independent of stack name", async () => {
+    const metadata = structuredClone(stackConfigurations);
+    const configs = metadata.items[0].configurations;
+    for (const suffix of ["home", "major"]) {
+      configs.push({
+        StackConfigurations: { ...configs[0].StackConfigurations,
+          property_name: "hdfs_jdk_" + suffix, property_value: "inherit",
+          property_value_attributes: { type: suffix === "home" ? "jdk-selector" : "string", visible: true } },
+        dependencies: [],
+      });
+    }
+    mocks.getServiceConfigurations.mockResolvedValue(metadata);
+    mocks.request.mockResolvedValue({ data: { items: [] } });
+    renderServiceConfigs();
+    expect(await screen.findByLabelText("hdfs_jdk_home")).toBeTruthy();
+    expect(mocks.request).toHaveBeenCalledWith(expect.objectContaining({ url: "/clusters/cluster1/hosts" }));
   });
 
   it.each(["true", true])("honors adding_forbidden metadata (%s) for custom categories", async (addingForbidden) => {

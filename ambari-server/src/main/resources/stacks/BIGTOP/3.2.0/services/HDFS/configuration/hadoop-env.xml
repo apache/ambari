@@ -207,6 +207,95 @@
     <property-type>KERBEROS_PRINCIPAL</property-type>
     <on-ambari-upgrade add="true"/>
   </property>
+  <property>
+    <name>hdfs_jdk_home</name>
+    <value>inherit</value>
+    <display-name>HDFS JDK</display-name>
+    <description>Optional Java home for HDFS. Select both home and major or inherit both.</description>
+    <value-attributes>
+      <type>jdk-selector</type>
+      <overridable>true</overridable>
+    </value-attributes>
+    <on-ambari-upgrade add="true"/>
+  </property>
+  <property>
+    <name>hdfs_jdk_major</name>
+    <value>inherit</value>
+    <display-name>HDFS JDK major</display-name>
+    <description>Optional Java major version for HDFS. Select both home and major or inherit both.</description>
+    <value-attributes>
+      <type>string</type>
+      <overridable>true</overridable>
+    </value-attributes>
+    <on-ambari-upgrade add="true"/>
+  </property>
+  <property>
+    <name>namenode_jdk_home</name>
+    <value>inherit</value>
+    <display-name>NameNode JDK</display-name>
+    <description>Optional Java home for NameNode. Select both home and major or inherit both.</description>
+    <value-attributes>
+      <type>jdk-selector</type>
+      <overridable>true</overridable>
+    </value-attributes>
+    <on-ambari-upgrade add="true"/>
+  </property>
+  <property>
+    <name>namenode_jdk_major</name>
+    <value>inherit</value>
+    <display-name>NameNode JDK major</display-name>
+    <description>Optional Java major version for NameNode. Select both home and major or inherit both.</description>
+    <value-attributes>
+      <type>string</type>
+      <overridable>true</overridable>
+    </value-attributes>
+    <on-ambari-upgrade add="true"/>
+  </property>
+  <property>
+    <name>datanode_jdk_home</name>
+    <value>inherit</value>
+    <display-name>DataNode JDK</display-name>
+    <description>Optional Java home for DataNode. Select both home and major or inherit both.</description>
+    <value-attributes>
+      <type>jdk-selector</type>
+      <overridable>true</overridable>
+    </value-attributes>
+    <on-ambari-upgrade add="true"/>
+  </property>
+  <property>
+    <name>datanode_jdk_major</name>
+    <value>inherit</value>
+    <display-name>DataNode JDK major</display-name>
+    <description>Optional Java major version for DataNode. Select both home and major or inherit both.</description>
+    <value-attributes>
+      <type>string</type>
+      <overridable>true</overridable>
+    </value-attributes>
+    <on-ambari-upgrade add="true"/>
+  </property>
+  <property>
+    <name>secondarynamenode_jdk_home</name>
+    <value>inherit</value>
+    <display-name>SecondaryNameNode JDK</display-name>
+    <description>Optional Java home for SecondaryNameNode. Select both home and major or inherit both.</description>
+    <value-attributes>
+      <type>jdk-selector</type>
+      <overridable>true</overridable>
+    </value-attributes>
+    <on-ambari-upgrade add="true"/>
+  </property>
+  <property>
+    <name>secondarynamenode_jdk_major</name>
+    <value>inherit</value>
+    <display-name>SecondaryNameNode JDK major</display-name>
+    <description>Optional Java major version for SecondaryNameNode. Select both home and major or inherit both.</description>
+    <value-attributes>
+      <type>string</type>
+      <overridable>true</overridable>
+    </value-attributes>
+    <on-ambari-upgrade add="true"/>
+  </property>
+
   <!-- hadoop-env.sh -->
   <property>
     <name>content</name>
@@ -221,7 +310,8 @@
 # remote nodes.
 
 # The java implementation to use.  Required.
-export JAVA_HOME={{java_home}}
+export JAVA_HOME="${AMBARI_HDFS_ROLE_JAVA_HOME:-{{java_home}}}"
+unset AMBARI_HDFS_ROLE_JAVA_HOME
 export HADOOP_HOME_WARN_SUPPRESS=1
 
 # Hadoop home directory
@@ -259,21 +349,69 @@ HADOOP_OPTS="-Dzookeeper.sasl.client.username={{zk_principal_user}} $HADOOP_OPTS
 # Extra Java runtime options.  Hadoop's Jersey/JAXB stack reflects into
 # Hadoop 3.3's reflection needs these modules on JDK 17. Keep the options
 # conditional so a Hive 3.1 Java 8 override can still invoke Hadoop clients.
-if "$JAVA_HOME/bin/java" -version 2>&amp;1 | grep -q 'version "17'; then
+ambari_java_major="${AMBARI_HDFS_ROLE_JAVA_MAJOR:-}"
+unset AMBARI_HDFS_ROLE_JAVA_MAJOR
+if [ -z "$ambari_java_major" ]; then
+  if [ ! -x "$JAVA_HOME/bin/java" ]; then
+    echo "Cannot determine Java version at $JAVA_HOME: missing executable" >&amp;2
+    exit 1
+  fi
+  if [ -e "$JAVA_HOME/release" ] || [ -L "$JAVA_HOME/release" ]; then
+    # As in JavaInventory, accept CRLF and require one distinct JAVA_VERSION.
+    if [ ! -f "$JAVA_HOME/release" ] || ! [ "$(stat -Lc %s "$JAVA_HOME/release")" -le 65536 ] ||
+       ! ambari_java_version=$(awk -F'"' '
+      /^JAVA_VERSION=/ {
+        sub(/\r$/, "")
+        if ($0 !~ /^JAVA_VERSION="[^"]+"$/ || (previous != "" &amp;&amp; previous != $0)) exit 1
+        previous = $0
+        version = $2
+      }
+      END {print version}
+    ' "$JAVA_HOME/release"); then
+      echo "Cannot determine supported Java version at $JAVA_HOME: invalid release file" >&amp;2
+      exit 1
+    fi
+  else
+    # Older installations may lack release metadata. Ignore wrapper diagnostics.
+    if ! ambari_java_info=$("$JAVA_HOME/bin/java" -version 2>&amp;1); then
+      echo "Cannot determine Java version at $JAVA_HOME: $ambari_java_info" >&amp;2
+      exit 1
+    fi
+    ambari_java_version=$(printf '%s\n' "$ambari_java_info" | awk -F'"' '/^(openjdk|java) version "[^"]+"([[:space:]]|$)/ {print $2}')
+  fi
+  if [[ "$ambari_java_version" =~ ^(1\.)?([1-9][0-9]{0,2})([._+-][a-zA-Z0-9._+-]{1,96})?$ ]]; then
+    ambari_java_major="${BASH_REMATCH[2]}"
+  fi
+fi
+case "$ambari_java_major" in
+  ''|*[!0-9]*|0*|[1-7]) echo "Cannot determine supported Java version at $JAVA_HOME" >&amp;2; exit 1 ;;
+esac
+if [ "$ambari_java_major" = 17 ]; then
   export HADOOP_OPTS="--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED --add-opens=java.base/java.math=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.text=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED -Djava.net.preferIPv4Stack=true ${HADOOP_OPTS}"
 else
   export HADOOP_OPTS="-Djava.net.preferIPv4Stack=true ${HADOOP_OPTS}"
 fi
 
 USER="$(whoami)"
+# JDK 8 uses the legacy GC log options. Use the same version as the module check.
+if [ "$ambari_java_major" != 8 ]; then
+  ambari_gc_log() {
+    printf '%s' "-Xlog:gc*:file=$1:time,uptime,level,tags:filecount=10,filesize=20M"
+  }
+else
+  ambari_gc_log() {
+    printf '%s' "-Xloggc:$1 -XX:+UseGCLogFileRotation -XX:NumberOfGCLogFiles=10 -XX:GCLogFileSize=20M"
+  }
+fi
+
 # Command specific options appended to HADOOP_OPTS when specified
 
-export HADOOP_NAMENODE_OPTS="-server -XX:+UseG1GC -XX:ErrorFile={{hdfs_log_dir_prefix}}/$USER/hs_err_pid%p.log -XX:NewSize={{namenode_opt_newsize}} -XX:MaxNewSize={{namenode_opt_maxnewsize}} -Xlog:gc*:file={{hdfs_log_dir_prefix}}/$USER/gc.log:time,uptime,level,tags:filecount=10,filesize=20M -Xms{{namenode_heapsize}} -Xmx{{namenode_heapsize}} -Dhadoop.security.logger=INFO,DRFAS -Dhdfs.audit.logger=INFO,DRFAAUDIT -Dorg.eclipse.jetty.server.Request.maxFormContentSize=-1 ${HADOOP_NAMENODE_OPTS}"
-export HADOOP_SECONDARYNAMENODE_OPTS="-server -XX:+UseG1GC -XX:ErrorFile={{hdfs_log_dir_prefix}}/$USER/hs_err_pid%p.log -XX:NewSize={{namenode_opt_newsize}} -XX:MaxNewSize={{namenode_opt_maxnewsize}} -Xlog:gc*:file={{hdfs_log_dir_prefix}}/$USER/gc-secondarynamenode.log:time,uptime,level,tags:filecount=10,filesize=20M ${HADOOP_NAMENODE_INIT_HEAPSIZE} -Xmx{{namenode_heapsize}} -Dhadoop.security.logger=INFO,DRFAS -Dhdfs.audit.logger=INFO,DRFAAUDIT ${HADOOP_SECONDARYNAMENODE_OPTS}"
+export HADOOP_NAMENODE_OPTS="-server -XX:+UseG1GC -XX:ErrorFile={{hdfs_log_dir_prefix}}/$USER/hs_err_pid%p.log -XX:NewSize={{namenode_opt_newsize}} -XX:MaxNewSize={{namenode_opt_maxnewsize}} $(ambari_gc_log "{{hdfs_log_dir_prefix}}/$USER/gc.log") -Xms{{namenode_heapsize}} -Xmx{{namenode_heapsize}} -Dhadoop.security.logger=INFO,DRFAS -Dhdfs.audit.logger=INFO,DRFAAUDIT -Dorg.eclipse.jetty.server.Request.maxFormContentSize=-1 ${HADOOP_NAMENODE_OPTS}"
+export HADOOP_SECONDARYNAMENODE_OPTS="-server -XX:+UseG1GC -XX:ErrorFile={{hdfs_log_dir_prefix}}/$USER/hs_err_pid%p.log -XX:NewSize={{namenode_opt_newsize}} -XX:MaxNewSize={{namenode_opt_maxnewsize}} $(ambari_gc_log "{{hdfs_log_dir_prefix}}/$USER/gc-secondarynamenode.log") ${HADOOP_NAMENODE_INIT_HEAPSIZE} -Xmx{{namenode_heapsize}} -Dhadoop.security.logger=INFO,DRFAS -Dhdfs.audit.logger=INFO,DRFAAUDIT ${HADOOP_SECONDARYNAMENODE_OPTS}"
 
 # The following applies to multiple commands (fs, dfs, fsck, distcp etc)
 export HADOOP_CLIENT_OPTS="-Xmx${HADOOP_HEAPSIZE}m $HADOOP_CLIENT_OPTS"
-HADOOP_DATANODE_OPTS="-XX:+UseG1GC -Xlog:gc*:file={{hdfs_log_dir_prefix}}/{{hdfs_user}}/gc-datanode.log:time,uptime,level,tags:filecount=10,filesize=20M -Xmx{{dtnode_heapsize}} -Dhadoop.security.logger=ERROR,DRFAS ${HADOOP_DATANODE_OPTS}"
+HADOOP_DATANODE_OPTS="-XX:+UseG1GC $(ambari_gc_log "{{hdfs_log_dir_prefix}}/{{hdfs_user}}/gc-datanode.log") -Xmx{{dtnode_heapsize}} -Dhadoop.security.logger=ERROR,DRFAS ${HADOOP_DATANODE_OPTS}"
 HADOOP_BALANCER_OPTS="-server -Xmx{{hadoop_heapsize}}m ${HADOOP_BALANCER_OPTS}"
 
 # On secure datanodes, user to run the datanode as after dropping privileges

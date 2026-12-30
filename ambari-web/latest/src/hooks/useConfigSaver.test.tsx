@@ -255,6 +255,29 @@ describe("configuration save lifecycle", () => {
     );
   });
 
+  it("removes a cleared override without pinning its default in the group", async () => {
+    mocks.updateConfigGroupProperties.mockResolvedValue({ saved: true });
+    const configs = structuredClone(configProperties);
+    const fields = configs.HDFS["Advanced hdfs-site"].properties;
+    for (const key of ["home", "major"]) {
+      const name = "hdfs_jdk_" + key;
+      fields[name] = {
+        ...property(name, "inherit", "inherit"),
+        overrideValues: [{ groupName: "Blue", value: null, previousValue: key === "home" ? "/jdk" : "11",
+          final: "false", savedFinal: "false" }],
+      };
+    }
+    const { result } = renderHook(() =>
+      useConfigSaver(false, vi.fn(), "Blue", configs, "HDFS",
+        [{ ConfigGroup: { id: 17, group_name: "Blue", tag: "HDFS", hosts: [] } }], "Clear JDK"),
+      { wrapper });
+    await act(async () => {
+      expect(await result.current.saveStepConfigs()).toBe(true);
+    });
+    expect(mocks.updateConfigGroupProperties.mock.calls[0][2].ConfigGroup.desired_configs)
+      .toEqual([{ type: "hdfs-site", properties: {} }]);
+  });
+
   it("does not save overrides of a same-named config group of another service", async () => {
     mocks.updateConfigGroupProperties.mockResolvedValue({ saved: true });
     const groupConfigs = structuredClone(configProperties);

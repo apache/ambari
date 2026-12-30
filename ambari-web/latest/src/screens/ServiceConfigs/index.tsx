@@ -35,6 +35,9 @@ import { kerberos_properties } from "../../data/configs/services/kerberos_proper
 import { get, isEmpty, isObject, cloneDeep, map } from "lodash";
 import { Alert, Button, Card, Form, Spinner } from "react-bootstrap";
 import Config from "../CommonConfigs/Config";
+import JdkSelector from "./ServiceJavaRuntime";
+import { getJdkScopes, validJdkPairs } from "./jdkSelection";
+import { useTranslation } from "react-i18next";
 import {
   addTabNames,
   fetchComponentHostNamesByComponent,
@@ -106,6 +109,7 @@ export default function ServiceConfigs({
 
   // Authorization hooks - implementing Ember.js App.isAuthorized patterns
   const { isAuthorized } = useAuthorizationPolicy();
+  const { t: translateJdk } = useTranslation();
 
   // Check SERVICE.MODIFY_CONFIGS authorization like in Ember.js ui/app/controllers/main/service/info/configs.js
   const canModifyConfigs = isAuthorized('SERVICE.MODIFY_CONFIGS');
@@ -142,6 +146,8 @@ export default function ServiceConfigs({
 
   const [defaultVersionNumber, setDefaultVersionNumber] = useState<string>();
   const [selectedVersion, setSelectedVersion] = useState<string>();
+  const [groupVersions, setGroupVersions] = useState<Record<string, string>>({});
+  const [jdkUnavailable, setJdkUnavailable] = useState(false);
   const [configGroup, setConfigGroup] = useState<string>("Default");
   const [showAddToGroupModal, setShowAddToGroupModal] =
     useState<boolean>(false);
@@ -149,6 +155,8 @@ export default function ServiceConfigs({
     useState<boolean>(false);
   const [isSubmitDisabled, setIsSubmitDisabled] = useState<boolean>(true);
   const [isPending, startTransition] = useTransition();
+  const activeVersion = configGroup === "Default" ? defaultVersionNumber : groupVersions[configGroup];
+  const isCurrentGroupVersion = !!activeVersion && selectedVersion === activeVersion;
   const [configGroupsData, setConfigGroupsData] = useState<any[]>([]);
   const [serviceConfigVersionNote, setServiceConfigVersionNote] =
     useState<string>("");
@@ -528,6 +536,9 @@ export default function ServiceConfigs({
           };
         }
         setPropertyValues(selectedPropertyValues);
+        setGroupVersions(Object.fromEntries(response.items
+          .filter((item: any) => item.service_name === serviceName && item.is_current !== false)
+          .map((item: any) => [item.group_name, String(item.service_config_version)])));
         setDefaultVersionNumber(latestDefaultVersion);
         setConfigGroup(selection.configGroup);
         // Only set firstVersion if not already set (to preserve comparison state)
@@ -604,7 +615,7 @@ export default function ServiceConfigs({
               config.StackConfigurations.property_value_attributes?.editable_only_at_install !== "true" &&
               config.StackConfigurations.property_value_attributes?.read_only !== true &&
               config.StackConfigurations.property_value_attributes?.read_only !== "true" &&
-              selectedVersion === defaultVersionNumber &&
+              isCurrentGroupVersion &&
               canModifyConfigs,
             isVisible: config.StackConfigurations.property_value_attributes.visible === false ?  false : true,
             propertyDependsOn:
@@ -666,7 +677,7 @@ export default function ServiceConfigs({
               properties: {},
               displayName: "Custom " + configType,
               canAddProperties: addingForbidden !== "true" && addingForbidden !== true &&
-                selectedVersion === defaultVersionNumber,
+                isCurrentGroupVersion,
             };
         });
       }
@@ -757,7 +768,7 @@ export default function ServiceConfigs({
                     propertyType: [],
                     type: type,
                     isEditable:
-                      selectedVersion === defaultVersionNumber && canModifyConfigs,
+                      isCurrentGroupVersion && canModifyConfigs,
                     foundInPropertyValues: true, // Mark as found since it's being added from propertyValues
                   };
               }
@@ -859,7 +870,7 @@ export default function ServiceConfigs({
                     type: type,
                     serviceName: serviceName, // Explicitly set the serviceName to ensure correct association
                     isEditable:
-                      selectedVersion === defaultVersionNumber && canModifyConfigs,
+                      isCurrentGroupVersion && canModifyConfigs,
                     foundInPropertyValues: true, // Mark as found since it's being added from propertyValues
                   };
                 }
@@ -1090,7 +1101,7 @@ export default function ServiceConfigs({
       Object.keys(result[serviceName]).forEach((configType) => {
         // A newly introduced config type needs editable defaults on the current version.
         // Missing properties in an existing type remain deleted, including in history.
-        if (selectedVersion === defaultVersionNumber && defaultVersions.length === 1 &&
+        if (isCurrentGroupVersion && defaultVersions.length === 1 &&
             Array.isArray(defaultVersions[0].configurations) && !existingTypes.has(configType.replace(/^Custom /, ""))) {
           return;
         }
@@ -1250,7 +1261,7 @@ export default function ServiceConfigs({
     // Remove properties that don't have corresponding values in propertyValues
     configPropertiesCopy = removePropertiesWithoutValues(configPropertiesCopy);
     configPropertiesCopy = migrateConfigContent(configPropertiesCopy, propertyValues,
-      selectedVersion === defaultVersionNumber, serviceName);
+      isCurrentGroupVersion, serviceName);
 
     // Create the updated configuration structure with host information
     let updatedConfigProperties =
@@ -1299,6 +1310,13 @@ export default function ServiceConfigs({
     // Hide component configs based on availability (following Ember.js logic)
     updatedConfigProperties = hideComponentConfigsBasedOnAvailability(updatedConfigProperties, allServiceModels);
     
+    // The selector edits each pair together. Keep both fields in the normal save payload.
+    if (isCurrentGroupVersion) {
+      for (const { home, major } of getJdkScopes(updatedConfigProperties, serviceName)) {
+        home.isHidden = true;
+        if (major) major.isHidden = true;
+      }
+    }
     updatedConfigProperties = validateAllProperties(updatedConfigProperties);
 
     setConfigProperties(updatedConfigProperties);
@@ -1477,7 +1495,13 @@ export default function ServiceConfigs({
     );
   }
 
+  const incomplete: string[] = [];
+  const jdkScopes = !isComparing && isCurrentGroupVersion
+    ? getJdkScopes(configProperties, serviceName, incomplete) : [];
+  const invalidJdk = !validJdkPairs(jdkScopes, configGroup) || (jdkScopes.length > 0 && jdkUnavailable);
+
   async function saveConfigs() {
+    if (invalidJdk) return false;
     // Disable submit immediately to prevent double-submission while the async save is in flight.
     setIsSubmitDisabled(true);
     const saved = await saveStepConfigs();
@@ -1591,6 +1615,12 @@ export default function ServiceConfigs({
                 )}
               </Alert>
             )}
+            {!!incomplete.length && <p role="alert">{translateJdk("serviceJdk.incomplete")} {incomplete.join(", ")}</p>}
+            {jdkScopes.length > 0 && (
+              <JdkSelector key={runtimeKey + ":" + serviceName} cluster={clusterName}
+                service={serviceName} editable={canModifyConfigs} scopes={jdkScopes}
+                group={configGroup} groups={configGroupsData} update={setConfigProperties} onUnavailable={setJdkUnavailable} />
+            )}
             <Config
               configProperties={configProperties}
               setConfigProperties={setConfigProperties}
@@ -1607,6 +1637,7 @@ export default function ServiceConfigs({
                 (service) => service.ServiceInfo.service_name
               )}
             />
+            {invalidJdk && <p role="alert">{translateJdk("serviceJdk.pairError")}</p>}
             <div className="p-3 d-flex justify-content-end">
               <Button
                 className="mx-1"
@@ -1632,7 +1663,7 @@ export default function ServiceConfigs({
               >
                 <Button
                   variant="outline-primary"
-                  disabled={isSubmitDisabled || isPending || !canModifyConfigs}
+                  disabled={invalidJdk || isSubmitDisabled || isPending || !canModifyConfigs}
                   onClick={() => setShowSaveConfigModal(true)}
                 >
                   SAVE
