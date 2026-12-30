@@ -45,10 +45,26 @@ import {
 import Dialog from "./components/Dialog";
 import QueueEditor from "./components/QueueEditor";
 import QueueTree from "./components/QueueTree";
-import type { CapacityModel, Properties, RuntimeInfo, SchedulerConfig, VersionInfo } from "./types";
+import type { CapacityModel, ConfigurationPayload, Properties, RuntimeInfo, SchedulerConfig, VersionInfo } from "./types";
 
 type Tab = "queues" | "scheduler" | "mappings" | "advanced";
 type SaveMode = "save" | "refresh" | "restart";
+// The last save sent to the server. It is not confirmed until its response arrives.
+type Submission = { tag: string; previousTag: string; properties: Properties; mode: SaveMode; confirmed: boolean };
+type SaveOutcome = "none" | "unconfirmed" | "saved";
+
+const saveModeLabels: Record<SaveMode, string> = { save: "Save only", refresh: "Save and refresh", restart: "Save and restart" };
+
+const unverifiedMessages: Record<SaveOutcome, (reason: string) => string> = {
+  none: (reason) => `The current Capacity Scheduler configuration version could not be verified. Nothing was saved. Reason: ${reason}.`,
+  unconfirmed: (reason) => `The save could not be confirmed: ${reason}. No refresh or restart was requested. Confirm again to retry.`,
+  saved: (reason) => `Configuration was saved, but the current version could not be verified: ${reason}. No refresh or restart was requested. Confirm again to retry.`,
+};
+const conflictMessages: Record<SaveOutcome, string> = {
+  none: "Capacity Scheduler configuration has been changed since this page was loaded. Nothing was saved. Reload the page and apply your changes again.",
+  unconfirmed: "The save could not be confirmed, and the configuration was changed elsewhere. No refresh or restart was requested. Reload the page to continue with the current configuration.",
+  saved: "Configuration was saved, but it was changed elsewhere afterwards. No refresh or restart was requested. Reload the page to continue with the current configuration.",
+};
 
 const defaultApi = createCapacityApi();
 const cloneModel = (model: CapacityModel) => structuredClone(model);
@@ -57,6 +73,15 @@ const describeError = (reason: unknown) => reason instanceof CapacityApiError
   : reason instanceof Error ? reason.message : String(reason);
 const booleanConfig = (value: string | null) => value === "true";
 const currentProperties = (model: CapacityModel | null) => model ? serializeCapacityModel(model) : {};
+const revisionTag = (payload: ConfigurationPayload) => {
+  const tag: unknown = payload.items?.length === 1 ? payload.items[0].tag : "";
+  return typeof tag === "string" && tag.trim() ? tag : "";
+};
+const revisionProperties = (payload: ConfigurationPayload) => payload.items?.[0]?.properties ?? {};
+// Ambari keeps the previous tag if the submitted properties are unchanged.
+// The tag alone is not enough, because another client can generate the same one.
+const isApplied = (latest: ConfigurationPayload, { tag, previousTag, properties }: Submission) => [tag, previousTag].includes(revisionTag(latest))
+  && propertyDiff(revisionProperties(latest), properties).length === 0;
 const propertiesMatch = (left: Properties, right: Properties) => JSON.stringify(left) === JSON.stringify(right);
 
 const isKnownProperty = (key: string, queuePaths: string[] = []) => {
@@ -102,6 +127,9 @@ export default function App({ api = defaultApi }: { api?: CapacityApi }) {
   const [model, setModel] = useState<CapacityModel | null>(null);
   const [loadedModel, setLoadedModel] = useState<CapacityModel | null>(null);
   const [currentTag, setCurrentTag] = useState("");
+  const [lastSubmission, setLastSubmission] = useState<Submission | null>(null);
+  // The configuration was saved in this mode, but its verification, refresh or restart has not completed yet.
+  const [pendingMode, setPendingMode] = useState<SaveMode | null>(null);
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [runtime, setRuntime] = useState<RuntimeInfo>({
     stackId: "",
@@ -160,7 +188,7 @@ export default function App({ api = defaultApi }: { api?: CapacityApi }) {
       setNodeLabels(labels);
       setModel(parsed);
       setLoadedModel(cloneModel(parsed));
-      setCurrentTag(parsed.tag);
+      setCurrentTag(revisionTag(latest));
       setSelectedPath("root");
       setVersions(versionsResult.status === "fulfilled" ? versionsResult.value : []);
       setRuntime((current) => ({
@@ -198,6 +226,11 @@ export default function App({ api = defaultApi }: { api?: CapacityApi }) {
     ? loadedModel.queues.find((queue) => queue.path === selected.sourcePath)
     : undefined;
   const mustRestart = requiresRestart(model);
+  // Further edits must not replace a pending restart with a refresh.
+  const defaultMode: SaveMode = mustRestart || pendingMode === "restart" ? "restart" : "refresh";
+  // A retry repeats the selected mode, also if the save of the same draft was not confirmed.
+  const submittedMode = lastSubmission && propertiesMatch(lastSubmission.properties, properties) ? lastSubmission.mode : null;
+  const primaryMode = (dirty ? submittedMode : pendingMode) ?? defaultMode;
   const invalidPaths = new Set(issues.map((issue) => issue.path));
   const schedulerIssues = issues.filter((issue) => issue.path === "scheduler");
 
@@ -260,19 +293,47 @@ export default function App({ api = defaultApi }: { api?: CapacityApi }) {
     });
   };
 
+  // Reads the latest configuration, which must be the expected one or the one this page submitted.
+  const readExpectedConfiguration = async (expectedTag: string, submission: Submission | null) => {
+    const outcome: SaveOutcome = !submission ? "none" : submission.confirmed ? "saved" : "unconfirmed";
+    const latest = await api.latest().catch((reason) => { throw new Error(unverifiedMessages[outcome](describeError(reason))); });
+    const tag = revisionTag(latest);
+    if (!tag || !expectedTag) throw new Error(unverifiedMessages[outcome]("missing or ambiguous version"));
+    if (tag !== expectedTag && !(submission && isApplied(latest, submission))) {
+      setSaveMode(null);
+      throw new Error(conflictMessages[outcome]);
+    }
+    setCurrentTag(tag);
+    return latest;
+  };
+
   const save = async () => {
     if (!saveMode || issues.length) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      await api.save(properties, configNote);
+      let latest = await readExpectedConfiguration(currentTag, lastSubmission);
+      // A retry finds its properties on the server already and only repeats the refresh or restart.
+      const alreadySaved = propertyDiff(revisionProperties(latest), properties).length === 0;
+      const submission = { tag: `version${Date.now()}`, previousTag: revisionTag(latest), properties, mode: saveMode, confirmed: false };
+      if (!alreadySaved) {
+        setLastSubmission(submission);
+        await api.save(properties, configNote, submission.tag);
+        setCurrentTag(submission.tag);
+      }
+      setLastSubmission((current) => current && { ...current, confirmed: true });
+      setPendingMode(saveMode);
+      // Discard must not go back to the values before the save.
+      setLoadedModel(cloneModel(model));
+      if (!alreadySaved) latest = await readExpectedConfiguration(submission.tag, { ...submission, confirmed: true });
       if (saveMode === "refresh") await api.refresh();
       if (saveMode === "restart") await api.restart();
-      const latest = parseCapacityModel(await api.latest(), nodeLabels);
-      setModel(latest);
-      setLoadedModel(cloneModel(latest));
-      setCurrentTag(latest.tag);
+      setLastSubmission(null);
+      setPendingMode(null);
+      const parsed = parseCapacityModel(latest, nodeLabels);
+      setModel(parsed);
+      setLoadedModel(cloneModel(parsed));
       setVersions(await api.versions().catch(() => versions));
       await updateRmQueues();
       setSaveMode(null);
@@ -293,6 +354,8 @@ export default function App({ api = defaultApi }: { api?: CapacityApi }) {
       const parsed = parseCapacityModel(await api.byTag(version.tag), nodeLabels);
       setModel(parsed);
       setLoadedModel(cloneModel(parsed));
+      // The page no longer shows the saved values, so saving would not retry the pending request.
+      setPendingMode(null);
       setSelectedPath("root");
       setNotice(`Loaded ${version.tag}. Saving will create a new configuration version.`);
     } catch (reason) {
@@ -425,12 +488,12 @@ export default function App({ api = defaultApi }: { api?: CapacityApi }) {
     </div>
 
     <footer className="save-bar">
-      <div><strong>{dirty ? `${propertyDiff(baselineProperties, properties).length} pending property change(s)` : "Configuration is unchanged"}</strong>{issues.length > 0 && <span className="invalid-summary">{issues.length} validation issue(s) must be resolved.</span>}{mustRestart && dirty && <span>Queue hierarchy changes require a ResourceManager restart.</span>}</div>
+      <div><strong>{dirty ? `${propertyDiff(baselineProperties, properties).length} pending property change(s)` : pendingMode === "save" ? "Saved, but the saved version could not be verified. Save again to verify it." : pendingMode ? "Saved, but the last request did not complete. Save again to retry it." : "Configuration is unchanged"}</strong>{issues.length > 0 && <span className="invalid-summary">{issues.length} validation issue(s) must be resolved.</span>}{mustRestart && dirty && <span>Queue hierarchy changes require a ResourceManager restart.</span>}</div>
       <div className="save-actions">
         <button type="button" className="secondary-button" disabled={!dirty || busy} onClick={discard}><RotateCcw size={16} /> Discard</button>
         <div className="split-button">
-          <button type="button" className="primary-button" disabled={!runtime.isOperator || !dirty || issues.length > 0 || busy} onClick={() => setSaveMode(mustRestart ? "restart" : "refresh")}><Save size={16} /> {mustRestart ? "Save and restart" : "Save and refresh"}</button>
-          <button type="button" className="primary-button menu-trigger" aria-label="More save options" disabled={!runtime.isOperator || !dirty || issues.length > 0 || busy} onClick={() => setShowSaveMenu((current) => !current)}><ChevronDown size={16} /></button>
+          <button type="button" className="primary-button" disabled={!runtime.isOperator || !(dirty || pendingMode) || issues.length > 0 || busy} onClick={() => setSaveMode(primaryMode)}><Save size={16} /> {saveModeLabels[primaryMode]}</button>
+          <button type="button" className="primary-button menu-trigger" aria-label="More save options" disabled={!runtime.isOperator || !(dirty || pendingMode) || issues.length > 0 || busy} onClick={() => setShowSaveMenu((current) => !current)}><ChevronDown size={16} /></button>
           {showSaveMenu && <div className="save-menu"><button type="button" onClick={() => { setSaveMode("save"); setShowSaveMenu(false); }}>Save only</button><button type="button" disabled={mustRestart} onClick={() => { setSaveMode("refresh"); setShowSaveMenu(false); }}>Save and refresh queues</button><button type="button" onClick={() => { setSaveMode("restart"); setShowSaveMenu(false); }}>Save and restart ResourceManager</button></div>}
         </div>
       </div>
