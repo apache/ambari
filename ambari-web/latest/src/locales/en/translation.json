@@ -37,6 +37,13 @@
     "unknown": "Not reported",
     "none": "No JDK detected"
   },
+  "hiveJava": {
+    "title": "Hive Java 8 home",
+    "help": "Set the Java 8 installation directory on Hive and YARN worker hosts. Leave blank to inherit the stack JDK. Other services keep their own Java settings.",
+    "invalid": "Enter an absolute Java 8 home without spaces, relative segments or a trailing slash.",
+    "unconfirmed": "This path was not reported as Java 8 by every host. Verify it before installation.",
+    "malformed": "Correct the existing java_home_overrides JSON object before continuing."
+  },
   "serviceJdk": {
     "incomplete": "Incomplete JDK declaration (missing matching major in the same file):",
     "precedence": "An explicit service JDK applies to inheriting components even if java_home_overrides pins them. Existing overrides apply only when both levels inherit.",

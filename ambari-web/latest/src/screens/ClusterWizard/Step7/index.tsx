@@ -22,6 +22,7 @@ import WizardApi from "../../../api/wizardApi";
 import Spinner from "../../../components/Spinner";
 import CredentialsTab, { processDataForCredentialsTab } from "./CredentialsTab";
 import AccountsTab from "./AccountsTab";
+import HiveJavaHome, { hiveJavaSelection } from "./HiveJavaHome";
 import {
   Alert,
   Button,
@@ -487,6 +488,11 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
     ""
   );
   const stackName = get(versionStepData, "selectedStack.stack_name", "");
+  const hiveJava = wizardName === "clusterCreation" && stackName === "BIGTOP" &&
+    stackVersion === "3.3.0" && services.includes("HIVE") && selectedTab === "allConfigurations"
+    ? configProperties["CLUSTER-ENV"]?.["cluster-env"]?.properties?.java_home_overrides
+    : undefined;
+  const javaBlocked = Boolean(hiveJava && !hiveJavaSelection(hiveJava.value)?.valid);
 
   const hasFreshHBaseSelection = Boolean(
     servicesData.HBASE?.selected && !servicesData.HBASE?.installed,
@@ -2902,6 +2908,7 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
   };
 
   const handleNext = async () => {
+    if (javaBlocked) return;
     if (tabMapping[selectedTab].nextTab && wizardName === "clusterCreation") {
       const nextTab = findNextEnabledConfigurationTab(
         selectedTab,
@@ -3016,6 +3023,20 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
         selections={managedDependencies}
         view="configuration"
       />
+      {hiveJava && (
+        <HiveJavaHome
+          hosts={hostsList}
+          raw={hiveJava.value}
+          onChange={(raw) => {
+            markConfigEdited();
+            setConfigProperties((current: ConfigPropertiesType) => {
+              const next = cloneDeep(current);
+              next["CLUSTER-ENV"]["cluster-env"].properties.java_home_overrides.value = raw;
+              return next;
+            });
+          }}
+        />
+      )}
       <div>
         {themeLoadNotice && (
           <Alert
@@ -3134,7 +3155,7 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
         )}
       </div>
       <WizardFooter
-        isNextEnabled={isNextEnabled}
+        isNextEnabled={isNextEnabled && !javaBlocked}
         lifted
         onNext={() => void handleNext()}
         onCancel={() => flushStateToDb("cancel")}

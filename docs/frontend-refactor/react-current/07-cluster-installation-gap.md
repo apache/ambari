@@ -17,6 +17,16 @@
 
 # React Cluster Installation Comparison
 
+## BIGTOP 3.3.0 Hive runtime selection
+
+Step 7 exposes the existing `cluster-env/java_home_overrides` value for
+Hive on new BIGTOP 3.3.0 clusters. Unlike the Classic MISC category, the
+editor keeps the canonical stack property outside Users and Groups.
+Choose a Java 8 home shared by Hive and YARN hosts, or leave it blank to
+inherit. Missing inventory is reported separately from an invalid path.
+Verify a custom path through Review, reload and a Hive-on-Tez INSERT;
+existing service overrides and independent Tez jobs must not change.
+
 ## Mpackstore Handoff: 2026-09-22
 
 The global package page now imports an entire mpackstore bundle before users

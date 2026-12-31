@@ -36,6 +36,13 @@
     "unknown": "未上报",
     "none": "未发现 JDK"
   },
+  "hiveJava": {
+    "title": "Hive Java 8 目录",
+    "help": "指定 Hive 和 YARN 工作节点上的 Java 8 安装目录。留空时沿用技术栈的 JDK，不改变其他服务的 Java 设置。",
+    "invalid": "请输入 Java 8 的绝对路径，不能含空格、相对路径段或末尾斜杠。",
+    "unconfirmed": "并非所有主机都报告该目录为 Java 8，请在安装前核实。",
+    "malformed": "请先修正现有的 java_home_overrides JSON 对象。"
+  },
   "serviceJdk": {
     "incomplete": "JDK 声明不完整，同一文件中缺少匹配的主版本属性：",
     "precedence": "继承服务设置的组件优先使用服务指定的 JDK，即使 java_home_overrides 已为组件指定版本。两级均继承时才使用原有配置。",
