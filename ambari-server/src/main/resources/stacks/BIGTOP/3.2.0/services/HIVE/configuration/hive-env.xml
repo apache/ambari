@@ -39,7 +39,7 @@
     <value-attributes>
       <type>int</type>
       <minimum>512</minimum>
-      <maximum>2048</maximum>
+      <maximum>4096</maximum>
       <unit>MB</unit>
       <increment-step>512</increment-step>
     </value-attributes>
@@ -164,7 +164,7 @@
     <value-attributes>
       <type>int</type>
       <minimum>512</minimum>
-      <maximum>2048</maximum>
+      <maximum>4096</maximum>
       <unit>MB</unit>
       <increment-step>512</increment-step>
       <overridable>false</overridable>

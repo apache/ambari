@@ -183,6 +183,22 @@ class TestHiveServiceAdvisor(unittest.TestCase):
       hive_site["javax.jdo.option.ConnectionURL"],
     )
 
+  def test_heap_recommendations_fit_the_installer_ranges(self):
+    metadata = ElementTree.parse(HIVE / "configuration" / "hive-env.xml")
+    for capacity in (2048, 8192, 16384, 65536):
+      with self.subTest(capacity=capacity):
+        configs = {}
+        host = {"Hosts": {"host_name": "hs2", "total_mem": capacity * 1024}}
+        self.configure_mocks(configs, hs2_hosts=[host])
+        self.recommender.recommendHiveConfigurations(
+          configs, {"cpu": 4}, {"services": [], "configurations": {}}, {"items": [host]}
+        )
+        for name in ("hive.heapsize", "hive.metastore.heapsize"):
+          heap = int(configs["hive-env"]["properties"][name])
+          attrs = metadata.find(f"./property[name='{name}']/value-attributes")
+          self.assertGreaterEqual(heap, int(attrs.findtext("minimum")))
+          self.assertLessEqual(heap, int(attrs.findtext("maximum")))
+
   def test_metastore_uris_and_heap_use_actual_bigtop_hosts(self):
     configurations = {}
     services = {
