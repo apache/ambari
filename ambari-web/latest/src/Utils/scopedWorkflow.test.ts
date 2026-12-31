@@ -33,6 +33,57 @@ import {
 } from "./scopedWorkflow";
 
 describe("scoped workflow persistence", () => {
+  it("rebuilds the derived Hive quorum but not an edited host list or an arbitrary token", () => {
+    const quorum = "hive.cluster.delegation.token.store.zookeeper.connectString";
+    const flag = (propertyName: string, value: string) => {
+      const property = {
+        propertyName, serviceName: "HIVE", type: "hive-site", value,
+        propertyValue: "localhost:2181", previousValue: "localhost:2181",
+        recommendedValue: "zk.example.org:2181",
+      };
+      const draft = projectClusterCreationValues({ state: { clusterCreationSteps: {
+        CONFIGURATION: { data: { configProperties: {
+          HIVE: { site: { properties: { [propertyName]: property } } },
+        } } },
+      } } });
+      const stored = draft.state.clusterCreationSteps.CONFIGURATION.data
+        .configProperties.HIVE.site.properties[propertyName];
+      expect(stored.requires_reentry).toBe(true);
+      expect(stored.value).toBeUndefined();
+      return stored.restore_stack_default;
+    };
+    expect(flag(quorum, "zk.example.org:2181")).toBe(true);
+    expect(flag(quorum, "other.example.org:2181")).toBeUndefined();
+    expect(flag("other.token", "zk.example.org:2181")).toBeUndefined();
+  });
+
+  it("does not prompt for undefined fields or drop unresolved credential markers", () => {
+    const configuration = { state: { clusterCreationSteps: {
+      VERSION: { data: { versionDefinitionSource: undefined, selectedVersion: "3.3.0" } },
+      CONFIGURATION: { data: { configProperties: { HIVE: { site: { properties: {
+        "token.class": { propertyName: "token.class", value: "builtin", previousValue: "builtin", propertyValue: "builtin" },
+        "db.password": { propertyName: "db.password", value: "changed", previousValue: "", confirmPassword: "changed" },
+        "edited.token": { propertyName: "edited.token", value: "edited", previousValue: "original" },
+        "old.password": { propertyName: "old.password", requires_reentry: true },
+        "theme.field": { propertyName: "theme.field", __themeAttributeState: { base: { visible: undefined } } },
+      } } } } } },
+    } } };
+    const draft = projectClusterCreationValues(configuration);
+    const steps = draft.state.clusterCreationSteps;
+    const fields = steps.CONFIGURATION.data.configProperties.HIVE.site.properties;
+    expect(containsReentryMarker(steps.VERSION)).toBe(false);
+    expect(containsReentryMarker(fields["theme.field"])).toBe(false);
+    expect(fields["token.class"].restore_stack_default).toBe(true);
+    expect(fields["token.class"].value).toBeUndefined();
+    for (const key of ["db.password", "edited.token", "old.password"]) {
+      expect(fields[key].requires_reentry).toBe(true);
+      expect(fields[key].restore_stack_default).toBeUndefined();
+      expect(fields[key].value).toBeUndefined();
+    }
+    expect(JSON.stringify(draft)).not.toContain("changed");
+    expect(projectClusterCreationValues(draft)).toEqual(draft);
+  });
+
   it("preserves shared intent references while sanitizing every credential occurrence", () => {
     const intent = { intentId: "deployment-id", targets: [{ hostName: "host-a" }] };
     const credential = { name: "password", value: "test-only-sensitive-value" };
@@ -243,6 +294,25 @@ describe("scoped workflow persistence", () => {
     expect(configuration).not.toHaveProperty("stackLevelConfigs");
     expect(configuration).not.toHaveProperty("themes");
     expect(configuration.configProperties.HDFS.site.properties.edited.value).toBe("yes");
+  });
+
+  it("omits derived Theme placements from installer drafts without changing live configuration", () => {
+    const key = "javax.jdo.option.ConnectionPassword";
+    const placements = { field: { placement: { id: `${key}:field` } } };
+    const properties = {
+      [key]: { name: key, value: "test-only-sensitive-value", __themePlacementStates: placements },
+      edited: { value: "keep", __themePlacementStates: placements },
+    };
+    const data = { configProperties: { HIVE: { "hive-site": { properties } } } };
+    const values = { state: { clusterCreationSteps: { CONFIGURATION: { data } } } };
+    const projected = projectClusterCreationValues(values);
+    const draft = projected.state.clusterCreationSteps.CONFIGURATION.data;
+    expect(draft.configProperties.HIVE["hive-site"].properties).toEqual({
+      [key]: { name: key, requires_reentry: true },
+      edited: { value: "keep" },
+    });
+    expect(properties[key].__themePlacementStates).toBe(placements);
+    expect(projectClusterCreationValues(projected)).toEqual(projected);
   });
 
   it("requires VDF file reentry without persisting opaque XML", () => {

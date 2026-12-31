@@ -17,6 +17,33 @@
 
 # React Cluster Installation Comparison
 
+## BIGTOP 3.3.0 Hive runtime selection
+
+Step 7 exposes the existing `cluster-env/java_home_overrides` value for
+Hive on new BIGTOP 3.3.0 clusters. Unlike the Classic MISC category, the
+editor keeps the canonical stack property outside Users and Groups.
+Choose a Java 8 home shared by Hive and YARN hosts, or leave it blank to
+inherit. Missing inventory is reported separately from an invalid path.
+Verify a custom path through Review, reload and a Hive-on-Tez INSERT;
+existing service overrides and independent Tez jobs must not change.
+
+### Step 7 draft re-entry
+
+JSON-omitted metadata is not a missing secret. The draft still removes
+sensitive values. Step 7 can rebuild unedited defaults, including the
+placement-derived Hive ZooKeeper address, only after fetching the matching
+stack property. A changed or unrecognized field retains its re-entry gate.
+Verify that a reload clears the entered database credentials, preserves a
+custom Hive Java home, and allows Review only after credentials are re-entered.
+Older drafts without the default markers must not silently assume defaults.
+An unmatched property finishes its lookup and shows a recovery action. It
+keeps the re-entry guard until edited or removed by reselecting services;
+the wizard must not wait forever for a missing catalog entry.
+Retrying a failed Theme request must not satisfy a redacted credential
+with a fresh stack default. If the refreshed catalog omits an unresolved
+property, keep the current draft and show the retry error instead of
+replacing the draft with a partial tree.
+
 ## Mpackstore Handoff: 2026-09-22
 
 The global package page now imports an entire mpackstore bundle before users

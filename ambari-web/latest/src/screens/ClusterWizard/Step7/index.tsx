@@ -22,6 +22,7 @@ import WizardApi from "../../../api/wizardApi";
 import Spinner from "../../../components/Spinner";
 import CredentialsTab, { processDataForCredentialsTab } from "./CredentialsTab";
 import AccountsTab from "./AccountsTab";
+import HiveJavaHome, { hiveJavaSelection } from "./HiveJavaHome";
 import {
   Alert,
   Button,
@@ -253,15 +254,68 @@ export const addAlertNotificationProperties = (
   return result;
 };
 
+const installerDefaultState = (configs: ConfigPropertiesType) => {
+  const missing: string[] = [];
+  let pending = false;
+  for (const sections of Object.values(configs)) {
+    for (const section of Object.values(sections)) {
+      for (const field of Object.values<any>(section.properties ?? {})) {
+        if (field.restore_stack_default === true) pending = true;
+        if (field.missing_stack_default && field.requires_reentry && field.value == null) {
+          missing.push(field.propertyName);
+        }
+      }
+    }
+  }
+  return { pending, missing };
+};
+
+export function restoreInstallerDefaults(
+  saved: ConfigPropertiesType,
+  catalog: ConfigPropertiesType,
+): ConfigPropertiesType {
+  const result = cloneDeep(saved);
+  let changed = false;
+  for (const [service, sections] of Object.entries(result)) {
+    for (const [section, config] of Object.entries(sections)) {
+      for (const [name, property] of Object.entries<any>(config.properties || {})) {
+        if (!property.restore_stack_default) continue;
+        // Complete a catalog lookup even on a miss. Keep the independent
+        // re-entry guard so a missing default cannot authorize deployment.
+        delete property.restore_stack_default;
+        changed = true;
+        if (!property.requires_reentry || property.value !== undefined ||
+            property.confirmPassword !== undefined) continue;
+        const fresh = catalog[service]?.[section]?.properties?.[name];
+        if (!fresh || fresh.propertyName !== property.propertyName ||
+            fresh.type !== property.type || fresh.fileName !== property.fileName ||
+            fresh.serviceName !== property.serviceName) {
+          property.missing_stack_default = true;
+          continue;
+        }
+        property.value = fresh.value;
+        property.propertyValue = fresh.propertyValue;
+        property.previousValue = fresh.previousValue;
+        property.recommendedValue = fresh.recommendedValue;
+        delete property.requires_reentry;
+        delete property.missing_stack_default;
+      }
+    }
+  }
+  return changed ? result : saved;
+}
+
 const preserveEditedConfigValues = (
   nextConfigs: ConfigPropertiesType,
   currentConfigs: ConfigPropertiesType,
 ): ConfigPropertiesType => {
   const currentByPath = new Map<string, any>();
+  const unresolved = new Set<object>();
   Object.entries(currentConfigs).forEach(([serviceName, sections]) => {
     Object.entries(sections).forEach(([sectionName, section]) => {
       Object.values(section.properties || {}).forEach((property) => {
         const configType = property.type || sectionName;
+        if (property.requires_reentry === true) unresolved.add(property);
         currentByPath.set(
           `${serviceName}/${configType}/${property.propertyName}`,
           property,
@@ -279,9 +333,18 @@ const preserveEditedConfigValues = (
           `${serviceName}/${configType}/${property.propertyName}`,
         );
         if (!current) return;
+        if (current.requires_reentry === true) {
+          // A refetched catalog value is not a replacement entered by the operator.
+          unresolved.delete(current);
+          property.requires_reentry = true;
+          delete property.value;
+          delete property.confirmPassword;
+        }
         [
           "value",
           "confirmPassword",
+          "restore_stack_default",
+          "missing_stack_default",
           "final",
           "overrideValues",
           "errorMessage",
@@ -303,6 +366,9 @@ const preserveEditedConfigValues = (
       });
     });
   });
+  if (unresolved.size) {
+    throw new Error("The refreshed catalog omitted a setting that requires re-entry. Review your services.");
+  }
   return result;
 };
 
@@ -386,6 +452,9 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
   const [configProperties, setConfigProperties] = useState(
     storedConfigProperties
   );
+  const { pending: awaitingDefaults, missing: missingDefaults } = wizardName === "clusterCreation"
+    ? installerDefaultState(configProperties)
+    : { pending: false, missing: [] };
   const configEditGenerationRef = useRef(0);
   const [configEditGeneration, setConfigEditGeneration] = useState(0);
   const [childRecommendationState, setChildRecommendationState] = useState<
@@ -487,6 +556,11 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
     ""
   );
   const stackName = get(versionStepData, "selectedStack.stack_name", "");
+  const hiveJava = wizardName === "clusterCreation" && stackName === "BIGTOP" &&
+    stackVersion === "3.3.0" && services.includes("HIVE") && selectedTab === "allConfigurations"
+    ? configProperties["CLUSTER-ENV"]?.["cluster-env"]?.properties?.java_home_overrides
+    : undefined;
+  const javaBlocked = Boolean(hiveJava && !hiveJavaSelection(hiveJava.value)?.valid);
 
   const hasFreshHBaseSelection = Boolean(
     servicesData.HBASE?.selected && !servicesData.HBASE?.installed,
@@ -1350,13 +1424,19 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
       }
     } else {
       // For cluster creation, wait for configs and stackLevelConfigs
-      if (!isEmpty(configs) && !isEmpty(stackLevelConfigs) && isEmpty(configProperties)) {
-        getConfigProperties();
+      if (!isEmpty(configs) && !isEmpty(stackLevelConfigs)) {
+        if (isEmpty(configProperties)) {
+          getConfigProperties();
+        } else if (awaitingDefaults) {
+          void getConfigProperties(themes, false, themeRequestId.current, true);
+        }
       }
     }
   }, [configs, stackLevelConfigs, propertyValues, themesSettled, wizardName]);
 
   useEffect(() => {
+    // An early advisor response would put the still-redacted snapshot back.
+    if (awaitingDefaults) return;
     if (!isEmpty(configProperties)) {
       setConfigPropertiesLoaded(true);
     }
@@ -1368,7 +1448,7 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
       validateClientSideValidations();
       validateConfigProperties();
     }
-  }, [configProperties, configPropertiesLoaded]);
+  }, [configProperties, configPropertiesLoaded, awaitingDefaults]);
 
   const loadConfigRecommendations = async () => {
     const requestSequence = ++initialRecommendationSequence.current;
@@ -2619,6 +2699,7 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
     themeData = themes,
     preserveCurrentValues = false,
     activeThemeRequestId?: number,
+    restoreDefaultsOnly = false,
   ) => {
     if (wizardName === "addService") {
       // For addService, use the exact same approach as ServiceConfigs but with host information
@@ -2686,6 +2767,14 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
       updatedConfigProperties = await processStackLevelConfigurations(updatedConfigProperties);
       updatedConfigProperties = onLoadOverrides(updatedConfigProperties);
       updatedConfigProperties = initializeValues(updatedConfigProperties);
+      if (restoreDefaultsOnly) {
+        if (activeThemeRequestId === themeRequestId.current) {
+          setConfigProperties((saved: ConfigPropertiesType) =>
+            restoreInstallerDefaults(saved, updatedConfigProperties),
+          );
+        }
+        return;
+      }
       updatedConfigProperties = updateVisibilityByForeignKeys(updatedConfigProperties);
       updatedConfigProperties = updateVisibilityForDependsOn(
         updatedConfigProperties,
@@ -2740,7 +2829,8 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
       const notice = classifyDefaultThemeResponse(response, conditionServices);
       setThemes(response);
       setThemeLoadNotice(notice);
-      if (!isEmpty(configPropertiesRef.current)) {
+      if (!isEmpty(configPropertiesRef.current) &&
+          (wizardName !== "clusterCreation" || (!isEmpty(configs) && !isEmpty(stackLevelConfigs)))) {
         await getConfigProperties(response, true, requestId);
       }
     } catch (error: any) {
@@ -2902,6 +2992,7 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
   };
 
   const handleNext = async () => {
+    if (javaBlocked || awaitingDefaults) return;
     if (tabMapping[selectedTab].nextTab && wizardName === "clusterCreation") {
       const nextTab = findNextEnabledConfigurationTab(
         selectedTab,
@@ -3016,6 +3107,28 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
         selections={managedDependencies}
         view="configuration"
       />
+      {missingDefaults.length > 0 && (
+        <Alert variant="warning" role="alert">
+          {t("installer.step7.defaultsChanged")} {missingDefaults.join(", ")}
+          <Button variant="link" onClick={() => void returnToProviderSelection()}>
+            {t("installer.step7.reviewSelection")}
+          </Button>
+        </Alert>
+      )}
+      {hiveJava && (
+        <HiveJavaHome
+          hosts={hostsList}
+          raw={hiveJava.value}
+          onChange={(raw) => {
+            markConfigEdited();
+            setConfigProperties((current: ConfigPropertiesType) => {
+              const next = cloneDeep(current);
+              next["CLUSTER-ENV"]["cluster-env"].properties.java_home_overrides.value = raw;
+              return next;
+            });
+          }}
+        />
+      )}
       <div>
         {themeLoadNotice && (
           <Alert
@@ -3134,7 +3247,7 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
         )}
       </div>
       <WizardFooter
-        isNextEnabled={isNextEnabled}
+        isNextEnabled={isNextEnabled && !javaBlocked && !awaitingDefaults}
         lifted
         onNext={() => void handleNext()}
         onCancel={() => flushStateToDb("cancel")}

@@ -90,6 +90,8 @@ const sanitizeValue = (
   const sanitized: Record<string, any> = {};
   let redacted = false;
   Object.entries(value).forEach(([key, item]) => {
+    // JSON omits undefined metadata. Its absence is not a removed credential.
+    if (item === undefined) return;
     const normalizedKey = key.toLowerCase();
     const sensitiveKey = SENSITIVE_KEY.test(key);
     if ((mapSensitive && VALUE_FIELDS.has(normalizedKey) && !safePathMetadata(value, item, key))
@@ -193,6 +195,31 @@ export const projectClusterCreationValues = (values: Record<string, any>) => {
     delete configuration.configs;
     delete configuration.stackLevelConfigs;
     delete configuration.themes;
+    // Placement IDs are regenerated from themes and may resemble credential assignments.
+    const original = values.state.clusterCreationSteps.CONFIGURATION.data.configProperties;
+    for (const [serviceName, service] of Object.entries<any>(configuration.configProperties ?? {})) {
+      for (const [section, config] of Object.entries<any>(service ?? {})) {
+        for (const [name, property] of Object.entries<any>(config?.properties ?? {})) {
+          if (!property || typeof property !== "object") continue;
+          delete property.__themePlacementStates;
+          const source = original?.[serviceName]?.[section]?.properties?.[name];
+          // Do not persist the default itself. Keep the re-entry gate until
+          // Step 7 has fetched the matching property from the selected stack.
+          const originalDefault = (source?.value ?? "") === (source?.propertyValue ?? "") &&
+            (source?.value ?? "") === (source?.previousValue ?? "");
+          // WizardConfigInitializer derives this host list from the chosen ZooKeeper placements.
+          const derivedQuorum = name === "hive.cluster.delegation.token.store.zookeeper.connectString" &&
+            source?.serviceName === "HIVE" && source.type === "hive-site" &&
+            source.value === source.recommendedValue;
+          if (property.requires_reentry && source && !source.requires_reentry &&
+              !source.didUserOverrideValue && !source.confirmPassword &&
+              (originalDefault || derivedQuorum) &&
+              !source.overrideValues?.length && source.propertyName === name) {
+            property.restore_stack_default = true;
+          }
+        }
+      }
+    }
   }
   return projected;
 };
