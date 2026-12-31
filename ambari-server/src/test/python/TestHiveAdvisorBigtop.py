@@ -17,6 +17,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+from copy import deepcopy
 import importlib.util
 from pathlib import Path
 import unittest
@@ -47,6 +48,104 @@ def property_writer(configurations, config_type):
     ] = value
 
   return write
+
+
+class TestMetastoreProxyValidation(unittest.TestCase):
+  def setUp(self):
+    self.site = {
+      "hive.server2.authentication": "KERBEROS",
+      "hive.server2.authentication.kerberos.principal": "hive/_HOST@EXAMPLE.TEST",
+      "hive.server2.authentication.kerberos.keytab": "/keytabs/hive",
+      "hive.server2.enable.doAs": "true",
+      "hive.metastore.sasl.enabled": "true",
+      "hive.metastore.kerberos.principal": "hive/_HOST@EXAMPLE.TEST",
+      "hive.metastore.uris": "thrift://meta.test:9083",
+      "hive.security.metastore.authorization.manager": (
+        "org.apache.hadoop.hive.ql.security.authorization."
+        "StorageBasedAuthorizationProvider"
+      ),
+    }
+    self.core = {
+      "hadoop.security.authentication": "kerberos",
+      "hadoop.proxyuser.hive.hosts": "sql.test",
+      "hadoop.proxyuser.hive.groups": "*",
+    }
+    self.configs = {
+      "hive-site": {"properties": self.site},
+      "hive-env": {"properties": {"hive_user": "hive"}},
+      "core-site": {"properties": self.core},
+    }
+    self.roles = {
+      "HIVE_SERVER": ["sql.test"],
+      "WEBHCAT_SERVER": ["sql.test"],
+      "HIVE_METASTORE": ["meta.test"],
+    }
+
+  def problems(self):
+    service = {
+      "StackServices": {"service_name": "HIVE"},
+      "components": [
+        {"StackServiceComponents": {"component_name": name, "hostnames": hosts}}
+        for name, hosts in self.roles.items()
+      ],
+    }
+    hosts = {"items": [
+      {"Hosts": {"host_name": host}} for host in ("sql.test", "meta.test", "ha.test")
+    ]}
+    original = deepcopy(self.configs)
+    results = object.__new__(ADVISOR.HiveValidator).validateHiveSite(
+      self.site, {}, self.configs, {"services": [service]}, hosts
+    )
+    self.assertEqual(original, self.configs)
+    return [p for p in results if "HDFS impersonation" in p["message"]]
+
+  def test_detached_metastore_warns_without_expanding_proxy_rights(self):
+    for groups in ("*", "approved"):
+      self.core["hadoop.proxyuser.hive.groups"] = groups
+      problem, = self.problems()
+      self.assertEqual("WARN", problem["level"])
+      self.assertEqual("hive.metastore.uris", problem["config-name"])
+      self.assertIn("meta.test", problem["message"])
+      self.assertIn("hadoop.proxyuser.hive.hosts", problem["message"])
+      self.assertIn(".groups", problem["message"])
+
+  def test_covered_or_external_metastores_do_not_warn(self):
+    for allowed in ("*", "sql.test, META.TEST."):
+      self.core["hadoop.proxyuser.hive.hosts"] = allowed
+      self.assertEqual([], self.problems())
+    self.core["hadoop.proxyuser.hive.hosts"] = "sql.test"
+    self.site["hive.metastore.uris"] = "thrift://external.test:9083"
+    self.assertEqual([], self.problems())
+    self.site["hive.metastore.uris"] = "thrift://meta.test:9083"
+    self.roles["HIVE_SERVER"].append("meta.test")
+    self.assertEqual([], self.problems())
+
+  def test_only_unlisted_managed_endpoints_for_matching_service_account(self):
+    self.roles["HIVE_METASTORE"].append("ha.test")
+    self.site["hive.metastore.uris"] += ",thrift://ha.test:9083"
+    self.configs["hive-env"]["properties"]["hive_user"] = "warehouse"
+    self.assertEqual([], self.problems())
+    self.site["hive.metastore.kerberos.principal"] = "warehouse/_HOST@EXAMPLE.TEST"
+    self.core["hadoop.proxyuser.warehouse.hosts"] = "sql.test,meta.test"
+    problem, = self.problems()
+    self.assertIn("hadoop.proxyuser.warehouse.hosts", problem["message"])
+    self.assertIn("ha.test", problem["message"])
+    self.assertNotIn("meta.test", problem["message"])
+
+  def test_unrelated_security_modes_do_not_warn(self):
+    for key, value in (
+      ("hive.server2.authentication", "NONE"),
+      ("hive.server2.enable.doAs", "false"),
+      ("hive.metastore.sasl.enabled", "false"),
+      ("hive.security.metastore.authorization.manager", "other"),
+    ):
+      with self.subTest(key=key):
+        previous = self.site[key]
+        self.site[key] = value
+        self.assertEqual([], self.problems())
+        self.site[key] = previous
+    self.core["hadoop.security.authentication"] = "simple"
+    self.assertEqual([], self.problems())
 
 
 class TestHiveServiceAdvisor(unittest.TestCase):

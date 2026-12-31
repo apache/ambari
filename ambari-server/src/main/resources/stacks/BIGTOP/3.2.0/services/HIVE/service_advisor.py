@@ -19,6 +19,7 @@ limitations under the License.
 
 import math
 import os
+import re
 from urllib.parse import urlparse
 
 from ambari_commons import import_utils
@@ -403,6 +404,7 @@ class HiveValidator(service_advisor.ServiceAdvisor):
         )
 
     metastore_uris = str(properties.get("hive.metastore.uris", "")).strip()
+    endpoints = set()
     if not metastore_uris:
       validation_items.append(
         self._warning(
@@ -427,6 +429,13 @@ class HiveValidator(service_advisor.ServiceAdvisor):
             f"Invalid Hive Metastore Thrift URI: {uri}",
           )
         )
+      else:
+        endpoints.add(parsed.hostname.lower().rstrip("."))
+
+    if authentication == "KERBEROS" and endpoints:
+      self._validate_metastore_proxy(
+        properties, configurations, services, hosts, endpoints, validation_items
+      )
 
     self._validate_positive_integer(
       properties, "hive.tez.container.size", validation_items
@@ -450,6 +459,62 @@ class HiveValidator(service_advisor.ServiceAdvisor):
     return self.toConfigurationValidationProblems(
       validation_items, "hive-site"
     )
+
+  def _validate_metastore_proxy(
+    self, properties, configurations, services, hosts, endpoints, validation_items
+  ):
+    provider = (
+      "org.apache.hadoop.hive.ql.security.authorization."
+      "StorageBasedAuthorizationProvider"
+    )
+    managers = str(properties.get("hive.security.metastore.authorization.manager", ""))
+    if not (
+      as_bool(properties.get("hive.metastore.sasl.enabled"))
+      and as_bool(properties.get("hive.server2.enable.doAs"))
+      and provider in {name.strip() for name in managers.split(",")}
+      and services and services.get("services") and hosts and hosts.get("items")
+    ):
+      return
+
+    user = effective_property(configurations, services, "hive-env", "hive_user")
+    principal = str(properties.get("hive.metastore.kerberos.principal", ""))
+    auth = effective_property(
+      configurations, services, "core-site", "hadoop.security.authentication"
+    )
+    if not (
+      str(auth).strip().lower() == "kerberos"
+      and isinstance(user, str)
+      and re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_.-]*", user)
+      and re.fullmatch(re.escape(user) + r"/_HOST@[^@/\s]+", principal)
+    ):
+      return
+
+    def assigned(component):
+      return {
+        row["Hosts"]["host_name"].lower().rstrip(".")
+        for row in self.getHostsWithComponent("HIVE", component, services, hosts)
+      }
+
+    servers = assigned("HIVE_SERVER")
+    if not servers:
+      return
+    remote = (endpoints & assigned("HIVE_METASTORE")) - servers
+    key = f"hadoop.proxyuser.{user}.hosts"
+    configured = effective_property(configurations, services, "core-site", key, "")
+    allowed = {name.strip().lower().rstrip(".") for name in str(configured).split(",")}
+    missing = sorted(remote - allowed)
+    if missing and "*" not in allowed:
+      # A host grant applies to all allowed users and groups, not just this role.
+      validation_items.append(
+        self._warning(
+          "hive.metastore.uris",
+          f"Managed Hive Metastore hosts {', '.join(missing)} are not named in "
+          f"core-site/{key}. Storage-based authorization may require HDFS "
+          "impersonation from these hosts. Verify host aliases, network ranges "
+          "and the effective proxy user. Review .users and .groups before any "
+          "host change; do not extend wildcard access.",
+        )
+      )
 
   def _validate_database(self, properties, configurations, validation_items):
     hive_env = self.getSiteProperties(configurations, "hive-env") or {}
