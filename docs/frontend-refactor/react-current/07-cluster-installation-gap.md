@@ -17,6 +17,23 @@
 
 # React Cluster Installation Comparison
 
+## Step 7 draft re-entry
+
+JSON-omitted metadata is not a missing secret. The draft still removes
+sensitive values. Step 7 can rebuild unedited defaults, including the
+placement-derived Hive ZooKeeper address, only after fetching the matching
+stack property. A changed or unrecognized field retains its re-entry gate.
+Verify that a reload clears the entered database credentials, preserves a
+custom configuration value, and allows Review only after credentials are re-entered.
+Older drafts without the default markers must not silently assume defaults.
+An unmatched property finishes its lookup and shows a recovery action. It
+keeps the re-entry guard until edited or removed by reselecting services;
+the wizard must not wait forever for a missing catalog entry.
+Retrying a failed Theme request must not satisfy a redacted credential
+with a fresh stack default. If the refreshed catalog omits an unresolved
+property, keep the current draft and show the retry error instead of
+replacing the draft with a partial tree.
+
 ## Mpackstore Handoff: 2026-09-22
 
 The global package page now imports an entire mpackstore bundle before users

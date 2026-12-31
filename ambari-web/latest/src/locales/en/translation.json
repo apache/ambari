@@ -37,6 +37,8 @@
     "unknown": "Not reported",
     "none": "No JDK detected"
   },
+  "installer.step7.defaultsChanged": "Some defaults no longer match the selected stack. Re-enter these settings or review your service selection:",
+  "installer.step7.reviewSelection": "Review services",
   "serviceJdk": {
     "incomplete": "Incomplete JDK declaration (missing matching major in the same file):",
     "precedence": "An explicit service JDK applies to inheriting components even if java_home_overrides pins them. Existing overrides apply only when both levels inherit.",

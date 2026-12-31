@@ -36,6 +36,8 @@
     "unknown": "未上报",
     "none": "未发现 JDK"
   },
+  "installer.step7.defaultsChanged": "以下默认值与当前技术栈不再匹配。请重新输入这些配置，或返回检查所选服务：",
+  "installer.step7.reviewSelection": "检查所选服务",
   "serviceJdk": {
     "incomplete": "JDK 声明不完整，同一文件中缺少匹配的主版本属性：",
     "precedence": "继承服务设置的组件优先使用服务指定的 JDK，即使 java_home_overrides 已为组件指定版本。两级均继承时才使用原有配置。",
