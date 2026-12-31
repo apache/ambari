@@ -150,6 +150,19 @@ def hive(name=None):
     setup_metastore()
 
 
+def _queue_external_warehouse(params):
+  # Preserve the resource provider's immutable-path handling for existing
+  # warehouses. A new parent must not inherit the HDFS client's owner.
+  params.HdfsResource(
+    params.hive_metastore_warehouse_external_dir,
+    type="directory",
+    action="create_on_execute",
+    owner=params.hive_user,
+    group=params.user_group,
+    mode=0o1777,
+  )
+
+
 def setup_hiveserver2():
   import params
 
@@ -179,6 +192,16 @@ def setup_hiveserver2():
     or params.whs_dir_protocol == urlparse(params.default_fs).scheme
   ):
     if not is_empty(params.tez_hook_proto_base_directory):
+      # A blueprint may start HiveServer2 before the remote metastore.
+      warehouse = urlparse(params.hive_metastore_warehouse_external_dir)
+      default_fs = urlparse(params.default_fs)
+      if (
+        default_fs.scheme == "hdfs"
+        and warehouse.scheme in ("", default_fs.scheme)
+        and warehouse.netloc in ("", default_fs.netloc)
+        and warehouse.path.rstrip("/")
+      ):
+        _queue_external_warehouse(params)
       params.HdfsResource(
         params.tez_hook_proto_base_directory,
         type="directory",
@@ -301,14 +324,7 @@ def create_hive_hdfs_dirs():
     # Create Hive Metastore Warehouse Dir
     external_dir = params.hive_metastore_warehouse_external_dir
     managed_dir = params.hive_metastore_warehouse_dir
-    params.HdfsResource(
-      external_dir,
-      type="directory",
-      action="create_on_execute",
-      owner=params.hive_user,
-      group=params.user_group,
-      mode=0o1777,
-    )
+    _queue_external_warehouse(params)
     params.HdfsResource(
       managed_dir,
       type="directory",
