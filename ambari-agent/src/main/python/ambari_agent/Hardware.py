@@ -20,6 +20,8 @@ limitations under the License.
 
 import os.path
 import logging
+import re
+import stat
 import subprocess
 from resource_management.core import shell
 from resource_management.core.shell import call
@@ -214,7 +216,71 @@ class Hardware:
       ignore_list = [el["mountpoint"] for el in ignored_mounts]
       logger.info(f"Some mount points were ignored: {', '.join(ignore_list)}")
 
+    self._recover_file_mounts(result_mounts, ignored_mounts, blacklisted_mount_points)
     return result_mounts
+
+  def _recover_file_mounts(self, mounts, ignored, blacklist):
+    """GNU df can choose a bind-mounted file instead of a writable data directory."""
+    represented = {row["device"] for row in mounts}
+    missing = {
+      row["mountpoint"]: row for row in ignored
+      if row["device"].startswith("/dev/") and row["device"] not in represented
+      and path_isfile(row["mountpoint"])
+    }
+    if not missing:
+      return
+    try:
+      with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as stream:
+        entries = list(self._local_mounts(stream))
+    except OSError:
+      return
+
+    # Match kernel device numbers, not path prefixes. Preserve a representative
+    # already selected by df, even if the same device has several source aliases.
+    existing = {row["mountpoint"] for row in mounts}
+    devices = {dev for dev, path, *_ in entries if path in existing}
+    files = {
+      dev: missing[path] for dev, path, _, fs, source in entries
+      if path in missing and source == missing[path]["device"] and fs == missing[path]["type"]
+    }
+    for dev, path, writable, fs, _ in sorted(entries, key=lambda e: (e[1].count("/"), e[1])):
+      if dev not in files or dev in devices or not writable or fs != files[dev]["type"]:
+        continue
+      if (path.split("/")[1] in self.IGNORE_ROOT_MOUNTS or path.startswith("/etc/")
+          or self._is_mount_blacklisted(blacklist, path)):
+        continue
+      try:
+        info = os.stat(path, follow_symlinks=False)
+        if (not stat.S_ISDIR(info.st_mode) or info.st_dev != dev
+            or not self._chk_writable_mount(path)):
+          continue
+      except OSError:
+        continue
+      mounts.append(dict(files[dev], mountpoint=path))
+      devices.add(dev)
+
+  @staticmethod
+  def _local_mounts(lines):
+    def unescape(field):
+      return re.sub(r"\\(040|011|012|134)", lambda match: chr(int(match[1], 8)), field)
+
+    for line in lines:
+      fields, _, filesystem = line.partition(" - ")
+      parts = fields.split()
+      detail = filesystem.split()
+      if len(parts) < 6 or len(detail) < 3 or not detail[1].startswith("/dev/"):
+        continue
+      if detail[0] in ("tmpfs", "devtmpfs", "proc", "sysfs", "devpts", "cgroup", "cgroup2"):
+        continue
+      path = unescape(parts[4])
+      if not path.startswith("/") or any(ch in path for ch in "\t\n\r"):
+        continue
+      try:
+        major, minor = parts[2].split(":")
+        dev = os.makedev(int(major), int(minor))
+      except (ValueError, OverflowError):
+        continue
+      yield dev, path, "rw" in parts[5].split(","), detail[0], unescape(detail[1])
 
   def _chk_writable_mount(self, mount_point):
     if os.geteuid() == 0:
