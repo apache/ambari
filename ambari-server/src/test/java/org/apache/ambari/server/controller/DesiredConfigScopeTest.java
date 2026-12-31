@@ -17,6 +17,12 @@
  */
 package org.apache.ambari.server.controller;
 
+import static org.easymock.EasyMock.createMock;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.replay;
+import static org.easymock.EasyMock.verify;
+import static org.junit.Assert.assertThrows;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,12 +30,6 @@ import java.util.Set;
 import org.apache.ambari.server.state.Cluster;
 import org.apache.ambari.server.state.Config;
 import org.junit.Test;
-
-import static org.easymock.EasyMock.createMock;
-import static org.easymock.EasyMock.expect;
-import static org.easymock.EasyMock.replay;
-import static org.easymock.EasyMock.verify;
-import static org.junit.Assert.assertThrows;
 
 public class DesiredConfigScopeTest {
   private static ConfigurationRequest request(String type, String tag) {
