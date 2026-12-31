@@ -31,12 +31,15 @@ import static org.junit.Assert.assertThrows;
 import java.sql.SQLException;
 import java.util.List;
 
+import org.apache.ambari.server.configuration.Configuration;
+import org.apache.ambari.server.controller.AmbariManagementControllerImpl;
 import org.apache.ambari.server.orm.DBAccessor;
 import org.easymock.Capture;
 import org.easymock.EasyMockSupport;
 import org.junit.Before;
 import org.junit.Test;
 
+import com.google.inject.Guice;
 import com.google.inject.Injector;
 
 public class UpgradeCatalog310Test {
@@ -51,6 +54,19 @@ public class UpgradeCatalog310Test {
     dbAccessor = mocks.createMock(DBAccessor.class);
     catalog = new UpgradeCatalog310(injector);
     catalog.dbAccessor = dbAccessor;
+  }
+
+  @Test
+  public void testCatalogConstructionDoesNotInitializeRuntimeMetadataBeforeDdl() {
+    Configuration configuration = new EasyMockSupport().createNiceMock(Configuration.class);
+    Injector bootstrap = Guice.createInjector(binder -> {
+      binder.bind(DBAccessor.class).toInstance(dbAccessor);
+      binder.bind(Configuration.class).toProvider(() -> configuration);
+      binder.bind(AmbariManagementControllerImpl.class).toProvider(() -> {
+        throw new IllegalStateException("Runtime metadata depends on the schema being upgraded");
+      });
+    });
+    assertEquals("3.1.0", new UpgradeCatalog310(bootstrap).getTargetVersion());
   }
 
   @Test
