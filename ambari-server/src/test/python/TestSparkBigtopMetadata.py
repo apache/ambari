@@ -17,6 +17,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import json
 from pathlib import Path
 import unittest
 from xml.etree import ElementTree
@@ -26,6 +27,17 @@ SPARK = Path(__file__).resolve().parents[2] / "main/resources/stacks/BIGTOP/3.2.
 
 
 class TestSparkMetadata(unittest.TestCase):
+  def test_history_server_starts_after_hdfs_for_event_log_setup(self):
+    order = json.loads((SPARK / "role_command_order.json").read_text(encoding="utf-8"))
+    dependencies = order["general_deps"]
+    required = {"NAMENODE-START", "DATANODE-START"}
+    self.assertTrue(
+      required.issubset(dependencies.get("SPARK_JOBHISTORYSERVER-START", []))
+    )
+    self.assertIn(
+      "SPARK_JOBHISTORYSERVER-START", dependencies["SPARK_SERVICE_CHECK-SERVICE_CHECK"]
+    )
+
   def test_bigtop_360_uses_sparks_bundled_hive_client(self):
     defaults = SPARK.parents[2] / "3.6.0/services/SPARK/configuration/spark-defaults.xml"
     properties = {
