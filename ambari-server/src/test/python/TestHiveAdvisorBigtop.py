@@ -183,6 +183,33 @@ class TestHiveServiceAdvisor(unittest.TestCase):
       hive_site["javax.jdo.option.ConnectionURL"],
     )
 
+  def test_database_switch_discards_only_the_generated_incompatible_url(self):
+    generated = "jdbc:mariadb://hs2/hive?createDatabaseIfNotExist=true"
+    for selection, url, switched, expected in (
+      ("Existing PostgreSQL Database", generated, True, ""),
+      ("Existing Oracle Database", generated, True, ""),
+      ("Existing PostgreSQL Database", generated, False, None),
+      ("Existing PostgreSQL Database", "jdbc:postgresql://db/hive", True, None),
+      ("Existing PostgreSQL Database", "jdbc:mariadb://external/hive", True, None),
+      ("Existing MySQL / MariaDB Database", generated, True, None),
+    ):
+      with self.subTest(selection=selection, url=url, switched=switched):
+        configs = {}
+        self.configure_mocks(configs, hs2_hosts=[{"Hosts": {"host_name": "hs2"}}])
+        services = {
+          "services": [],
+          "changed-configurations": (
+            [{"type": "hive-env", "name": "hive_database"}] if switched else []
+          ),
+          "configurations": {
+            "hive-env": {"properties": {"hive_database": selection}},
+            "hive-site": {"properties": {"javax.jdo.option.ConnectionURL": url}},
+          },
+        }
+        self.recommender.recommendHiveConfigurations(configs, {"cpu": 4}, services, {})
+        properties = configs["hive-site"]["properties"]
+        self.assertEqual(expected, properties.get("javax.jdo.option.ConnectionURL"))
+
   def test_metastore_uris_and_heap_use_actual_bigtop_hosts(self):
     configurations = {}
     services = {

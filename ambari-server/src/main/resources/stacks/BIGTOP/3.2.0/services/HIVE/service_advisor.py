@@ -252,7 +252,12 @@ class HiveRecommender(service_advisor.ServiceAdvisor):
     put_hive_env("hive_database_type", db_type)
     put_hive_site("javax.jdo.option.ConnectionDriverName", driver)
 
-    if database != "new mysql database":
+    managed = database == "new mysql database"
+    changed_provider = any(
+      item.get("type") == "hive-env" and item.get("name") == "hive_database"
+      for item in services.get("changed-configurations") or []
+    )
+    if not managed and (db_type == "mysql" or not changed_provider):
       return
     mysql_hosts = self.getHostsWithComponent(
       "HIVE", "MYSQL_SERVER", services, hosts
@@ -269,10 +274,13 @@ class HiveRecommender(service_advisor.ServiceAdvisor):
       )
     ).strip()
     host = mysql_hosts[0]["Hosts"]["host_name"]
-    put_hive_site(
-      "javax.jdo.option.ConnectionURL",
-      f"jdbc:mariadb://{host}/{schema}?createDatabaseIfNotExist=true",
-    )
+    key = "javax.jdo.option.ConnectionURL"
+    generated_url = f"jdbc:mariadb://{host}/{schema}?createDatabaseIfNotExist=true"
+    if managed:
+      put_hive_site(key, generated_url)
+    elif effective_property(configurations, services, "hive-site", key) == generated_url:
+      # The managed host is not necessarily the user's external database.
+      put_hive_site(key, "")
 
   def _metastore_port(self, configurations, services):
     configured_uris = effective_property(
