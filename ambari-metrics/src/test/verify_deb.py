@@ -29,10 +29,14 @@ PROGRAMS = {
 
 def verify(deb):
     stage = deb.parent / "package-root"
-    expected = {path.relative_to(stage) for path in stage.rglob("*") if path.is_file()}
+    expected = {path.relative_to(stage): path for path in stage.rglob("*") if path.is_file()}
+    project = Path(__file__).resolve().parents[3]
+    docs = Path("usr/share/doc/ambari-metrics")
+    expected[docs / "copyright"] = project / "LICENSE.txt"
+    expected[docs / "NOTICE.txt"] = project / "NOTICE.txt"
     binaries = {Path("usr/lib/ambari-metrics/providers/victoriametrics/bin") / name
                 for name in PROGRAMS}
-    if not binaries <= expected:
+    if not binaries <= expected.keys():
         raise ValueError("Incomplete staged provider")
     seen = set()
     with subprocess.Popen(["dpkg-deb", "--fsys-tarfile", deb], stdout=subprocess.PIPE) as proc:
@@ -50,10 +54,10 @@ def verify(deb):
                 with archive.extractfile(member) as source:
                     for chunk in iter(lambda: source.read(1024 * 1024), b""):
                         digest.update(chunk)
-                if digest.digest() != hashlib.sha256((stage / path).read_bytes()).digest():
+                if digest.digest() != hashlib.sha256(expected[path].read_bytes()).digest():
                     raise ValueError(f"Payload mismatch: {path}")
                 seen.add(path)
-        if proc.wait() != 0 or seen != expected:
+        if proc.wait() != 0 or seen != expected.keys():
             raise ValueError("Incomplete DEB payload")
 
 

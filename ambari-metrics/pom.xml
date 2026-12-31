@@ -101,6 +101,28 @@
           <skipPOMs>false</skipPOMs>
           <dataSet>
             <data>
+              <src>${project.basedir}/../LICENSE.txt</src>
+              <type>file</type>
+              <dst>/usr/share/doc/${project.artifactId}/copyright</dst>
+              <mapper>
+                <type>perm</type>
+                <user>root</user>
+                <group>root</group>
+                <filemode>644</filemode>
+              </mapper>
+            </data>
+            <data>
+              <src>${project.basedir}/../NOTICE.txt</src>
+              <type>file</type>
+              <dst>/usr/share/doc/${project.artifactId}/NOTICE.txt</dst>
+              <mapper>
+                <type>perm</type>
+                <user>root</user>
+                <group>root</group>
+                <filemode>644</filemode>
+              </mapper>
+            </data>
+            <data>
               <src>${victoriametrics.staging.directory}/usr/lib</src>
               <type>directory</type>
               <mapper>
