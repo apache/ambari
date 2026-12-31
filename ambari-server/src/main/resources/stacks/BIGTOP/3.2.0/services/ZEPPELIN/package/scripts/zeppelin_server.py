@@ -103,6 +103,26 @@ def validate_shiro_ini_content(content):
   return content
 
 
+DEFAULT_INTERPRETER_REPOSITORY = "/var/lib/zeppelin/local-repo"
+
+
+def prepare_interpreter_repository(params):
+  if getattr(params, "stack_version_formatted", None) != "3.6.0":
+    return
+  path = params.config["configurations"]["zeppelin-site"].get("zeppelin.interpreter.localRepo")
+  if path != DEFAULT_INTERPRETER_REPOSITORY:
+    return
+  if os.path.realpath(path) != path or (os.path.lexists(path) and not os.path.isdir(path)):
+    raise Fail("Zeppelin interpreter repository must be a real directory")
+  Directory(
+    path,
+    owner=params.zeppelin_user,
+    group=params.zeppelin_group,
+    mode=0o750,
+    create_parents=True,
+  )
+
+
 def local_interpreter_directory(params):
   configured = params.config.get("configurations", {}).get("zeppelin-site", {}).get(
     "zeppelin.config.fs.dir"
@@ -368,6 +388,7 @@ class ZeppelinServer(Script):
   def start(self, env, upgrade_type=None):
     import params
     self.configure(env)
+    prepare_interpreter_repository(params)
 
     Directory(
       params.local_notebook_dir,
