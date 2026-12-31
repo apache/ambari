@@ -35,6 +35,10 @@ from ambari_agent.AmbariStompConnection import ConnectionIsAlreadyClosed
 logger = logging.getLogger()
 
 
+class _SupersededBatch(Exception):
+  """All revisions in a pending send were replaced or acknowledged."""
+
+
 class CommandStatusDict:
   """
   Holds results for all commands that are being executed or have finished
@@ -83,7 +87,11 @@ class CommandStatusDict:
       report_dict = {command["clusterId"]: [report]}
       if report.get("status") != CommandStatus.in_progress:
         self.reported_reports.add(key)
-      self.force_update_to_server(report_dict)
+      revision = self.report_revisions[key]
+
+    # The transport runs register_callbacks under its send lock. Holding the
+    # status lock here inverts that order against the periodic reporter.
+    self.force_update_to_server(report_dict, {key: revision})
 
   def queue_report_sending(self, key, command, report):
     with self.lock:
@@ -97,6 +105,7 @@ class CommandStatusDict:
       return False, None
 
     registered_correlation_ids = []
+    message = {"clusters": reports_dict}
 
     def register_callbacks(correlation_id):
       report_snapshot = copy.deepcopy(reports_dict)
@@ -111,10 +120,21 @@ class CommandStatusDict:
             if current is not None:
               if expected_revisions is not None:
                 expected_revision = expected_revisions.get(task_id)
-                if current_revision == expected_revision:
+                if expected_revision is not None and current_revision == expected_revision:
                   report_revisions[task_id] = expected_revision
               elif current[1] == report:
                 report_revisions[task_id] = current_revision
+        if expected_revisions is not None:
+          # Another sender may have overtaken this batch while it waited for
+          # the transport. Never send old status after a newer revision.
+          if not report_revisions:
+            raise _SupersededBatch()
+          report_snapshot = {
+            cluster: [r for r in reports if r.get("taskId") in report_revisions]
+            for cluster, reports in report_snapshot.items()
+          }
+          report_snapshot = {k: v for k, v in report_snapshot.items() if v}
+          message["clusters"] = report_snapshot
         if report_revisions:
           for pending_id, pending_batch in tuple(self.pending_batches.items()):
             _, pending_revisions = pending_batch
@@ -143,12 +163,14 @@ class CommandStatusDict:
 
     try:
       correlation_id = self.initializer_module.connection.send(
-        message={"clusters": reports_dict},
+        message=message,
         destination=Constants.COMMANDS_STATUS_REPORTS_ENDPOINT,
         log_message_function=CommandStatusDict.log_sending,
         presend_hook=register_callbacks,
       )
       return True, correlation_id
+    except _SupersededBatch:
+      return False, None
     except ConnectionIsAlreadyClosed:
       for correlation_id in registered_correlation_ids:
         self._discard_failed_send(correlation_id)
