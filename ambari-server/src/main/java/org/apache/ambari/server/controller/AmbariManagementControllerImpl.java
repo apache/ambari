@@ -1852,6 +1852,28 @@ public class AmbariManagementControllerImpl implements AmbariManagementControlle
     return output;
   }
 
+  static void validateDesiredConfigScope(Cluster cluster, List<ConfigurationRequest> requests) {
+    if (requests.size() < 2) {
+      return;
+    }
+    Set<String> types = new LinkedHashSet<>();
+    for (ConfigurationRequest request : requests) {
+      String type = request.getType();
+      String tag = request.getVersionTag();
+      // As in ClusterImpl.addDesiredConfig, a reference to the current version is a no-op.
+      Config current = cluster.getDesiredConfigByType(type);
+      if (current != null && current.getTag().equals(tag)) {
+        continue;
+      }
+      if (request.getProperties() != null || cluster.getConfig(type, tag) != null) {
+        types.add(type);
+      }
+    }
+    if (types.size() > 1) {
+      cluster.getServiceForConfigTypes(types);
+    }
+  }
+
   private synchronized RequestStatusResponse updateCluster(ClusterRequest request,
                                                            Map<String, String> requestProperties,
                                                            boolean fireAgentUpdates, boolean refreshCluster
@@ -2002,6 +2024,9 @@ public class AmbariManagementControllerImpl implements AmbariManagementControlle
     if (isConfigurationCreationNeeded) {
 
       if (!desiredConfigs.isEmpty()) {
+        // createConfiguration publishes each version to the in-memory cluster before
+        // the database transaction commits. Reject mixed services before that point.
+        validateDesiredConfigScope(cluster, desiredConfigs);
         Set<Config> configs = new HashSet<>();
         String note = null;
 

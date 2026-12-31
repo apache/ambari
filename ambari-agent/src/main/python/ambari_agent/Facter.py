@@ -32,6 +32,7 @@ import time
 import uuid
 import json
 import glob
+from pathlib import Path
 from ambari_agent.AmbariConfig import AmbariConfig
 from ambari_commons import OSCheck, OSConst
 from ambari_commons.os_family_impl import OsFamilyImpl
@@ -512,8 +513,35 @@ class FacterLinux(Facter):
       log.warning(f"Can't get memory size from {self.DATA_MEMINFO_OUTPUT}")
       return 0
 
+  @staticmethod
+  def _apply_memory_limit(facts, root=Path("/sys/fs/cgroup")):
+    # Read the node namespace root, not the Agent's systemd unit. The latter
+    # can be limited independently of the daemons that Ambari places here.
+    for limit_name, usage_name in (
+      ("memory.max", "memory.current"),
+      ("memory/memory.limit_in_bytes", "memory/memory.usage_in_bytes"),
+    ):
+      try:
+        limit = int((root / limit_name).read_text().strip())
+      except (OSError, ValueError):
+        continue
+      if not 0 < limit // 1024 < facts["memorytotal"]:
+        continue
+
+      available = limit
+      try:
+        usage = int((root / usage_name).read_text().strip())
+        if usage >= 0:
+          available = max(0, limit - usage)
+      except (OSError, ValueError):
+        pass
+      facts["memorytotal"] = facts["memorysize"] = limit // 1024
+      facts["memoryfree"] = min(facts["memoryfree"], available // 1024)
+      break
+
   def facterInfo(self):
     facterInfo = super(FacterLinux, self).facterInfo()
+    self._apply_memory_limit(facterInfo)
     systemResourceOverrides = self.getSystemResourceOverrides()
     facterInfo = self.replaceFacterInfoWithSystemResources(
       systemResourceOverrides, facterInfo

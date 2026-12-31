@@ -109,7 +109,7 @@
     <maven-surefire-plugin.version>3.5.4</maven-surefire-plugin.version>
     <maven-war-plugin.version>3.5.0</maven-war-plugin.version>
     <properties-maven-plugin.version>1.2.1</properties-maven-plugin.version>
-    <deb.publisher>Hortonworks</deb.publisher>
+    <deb.publisher>Apache Ambari &lt;dev@ambari.apache.org&gt;</deb.publisher>
     <deb.section>universe/admin</deb.section>
     <deb.architecture>${ambari.deb.architecture}</deb.architecture>
     <ambari.deb.architecture>amd64</ambari.deb.architecture>

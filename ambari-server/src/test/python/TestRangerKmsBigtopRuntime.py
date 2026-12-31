@@ -20,12 +20,17 @@ limitations under the License.
 import ast
 import importlib.util
 from pathlib import Path
+import shlex
+import subprocess
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree
+
+from jinja2 import Template
 
 from resource_management.core.exceptions import Fail
 
@@ -44,6 +49,75 @@ def load_module(name, path):
 
 
 class TestRangerKmsBigtopRuntime(unittest.TestCase):
+  def test_jersey_in_the_parent_loader_can_see_the_packaged_jaxb_runtime(self):
+    template = Template((KMS / "properties/kms-env.sh.j2").read_text())
+    with tempfile.TemporaryDirectory() as directory:
+      home = Path(directory)
+      parent = home / "ews/lib"
+      web = home / "ews/webapp/WEB-INF/lib"
+      for path in (parent, web):
+        path.mkdir(parents=True)
+      jars = [web / name for name in ("jaxb-api-2.3.1.jar", "jaxb-impl-2.3.3.jar", "activation-1.1.jar")]
+      for path in jars:
+        path.touch()
+
+      def runtime(classpath="/existing", options="-Xmx512m", repeats=1):
+        script = template.render(kms_home=str(home), security_enabled=False)
+        result = subprocess.check_output(
+          ["bash", "-ec", (script + '\n') * repeats + 'printf "%s\\n%s" "$CLASSPATH" "$JAVA_OPTS"'],
+          env={"CLASSPATH": classpath, "JAVA_OPTS": options},
+          text=True,
+        )
+        return result.splitlines()
+
+      self.assertEqual(["/existing", "-Xmx512m"], runtime())
+      (parent / "jersey-bundle-1.19.4.jar").touch()
+      classpath, options = runtime()
+      self.assertEqual(["/existing", *map(str, jars)], classpath.split(":"))
+      self.assertIn("-Djavax.xml.bind.JAXBContextFactory=com.sun.xml.bind.v2.ContextFactory", options)
+      self.assertEqual([classpath, options], runtime(repeats=2))
+      self.assertEqual([classpath, options], runtime(classpath="/existing:" + str(jars[0])))
+      for name in ("JAXBContextFactory", "context.factory"):
+        override = f"-Djavax.xml.bind.{name}=custom.Factory"
+        self.assertEqual(["/existing", override], runtime(options=override))
+      second = parent / "jersey-bundle-1.18.jar"
+      second.touch()
+      self.assertEqual(["/existing", "-Xmx512m"], runtime())
+      second.unlink()
+      (parent / "jaxb-api-2.3.0.jar").touch()
+      self.assertEqual(["/existing", "-Xmx512m"], runtime())
+      (parent / "jaxb-api-2.3.0.jar").unlink()
+      jars[-1].unlink()
+      self.assertEqual(["/existing", "-Xmx512m"], runtime())
+
+  def test_jaxb_factory_only_for_shared_jaxb2_libraries(self):
+    option = "-Djavax.xml.bind.JAXBContextFactory=com.sun.xml.bind.v2.ContextFactory"
+    override = "-Djavax.xml.bind.JAXBContextFactory=custom.Factory"
+    template = Template((KMS / "properties/kms-env.sh.j2").read_text())
+    with tempfile.TemporaryDirectory() as directory:
+      home = Path(directory) / "test kms"
+      parent = home / "ews/lib"
+      child = home / "ews/webapp/WEB-INF/lib"
+      for folder in (parent, child):
+        folder.mkdir(parents=True)
+
+      def options(initial=""):
+        script = template.render(kms_home=str(home), security_enabled=False)
+        value = subprocess.check_output(
+          ["bash", "-ec", script + '\n' + 'printf "%s" "$JAVA_OPTS"'],
+          env={"JAVA_OPTS": initial},
+          text=True,
+        )
+        return shlex.split(value)
+
+      self.assertEqual([], options())
+      for name in ("jaxb-impl-2.3.3.jar", "jaxb-api-2.3.1.jar"):
+        (child / name).touch()
+        (parent / name).symlink_to(child / name)
+      self.assertEqual([option], options())
+      self.assertEqual([override], options(override))
+      self.assertEqual([option], options(option))
+
   def test_synchronous_execute_calls_are_bounded_and_kill_process_groups(self):
     failures = []
     for path in sorted((KMS / "package").rglob("*.py")):

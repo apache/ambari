@@ -19,6 +19,7 @@ limitations under the License.
 
 import json
 import importlib.util
+import os
 from pathlib import Path
 import shlex
 import unittest
@@ -1258,6 +1259,32 @@ class TestYarnVersionAndResidue(unittest.TestCase):
       == "xasecure.audit.destination.db.password"
     )
     self.assertEqual("", audit_password.findtext("value", ""))
+
+  def test_secure_ats_external_hbase_needs_only_the_timeline_client_identity(self):
+    # Evaluate the parameter initialization used by DISABLE_SECURITY before it
+    # can run the ResourceManager hook. No embedded server identities exist.
+    source = (SCRIPTS / "params_linux.py").read_text(encoding="utf-8")
+    block = source[source.index('yarn_hbase_kinit_cmd = ""'):source.index(
+      "if hbase_within_cluster:", source.index('yarn_hbase_kinit_cmd = ""')
+    )]
+    command = compile(block, "params_linux.py", "exec")
+    values = {
+      "security_enabled": True, "atsv2_backend_enabled": True,
+      "use_external_hbase": True,
+      "os": os, "yarn_hbase_conf_dir": "/etc/hbase/conf",
+      "quote_bash_args": quote_bash_args, "kinit_path_local": "/usr/bin/kinit",
+      "config": {"configurations": {
+        "yarn-hbase-site": {},
+        "yarn-env": {"yarn_ats_principal_name": "ats@example.test",
+                     "yarn_ats_user_keytab": "/tmp/ats.keytab"},
+      }},
+    }
+    exec(command, values)
+    self.assertEqual("ats@example.test", values["yarn_ats_principal_name"])
+    self.assertNotIn("yarn_hbase_master_jaas_file", values)
+    self.assertNotIn("yarn_ats_hbase_keytab", values)
+    with self.assertRaises(KeyError):
+      exec(command, dict(values, use_external_hbase=False))
 
   def test_external_hbase_configuration_is_never_managed_by_yarn(self):
     source = (SCRIPTS / "yarn.py").read_text(encoding="utf-8")

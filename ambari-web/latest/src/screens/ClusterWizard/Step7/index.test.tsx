@@ -243,7 +243,33 @@ import Step7, {
   addAlertNotificationProperties,
   findNextEnabledConfigurationTab,
   findPreviousEnabledConfigurationTab,
+  restoreInstallerDefaults,
 } from ".";
+
+it("restores only untouched defaults with matching catalog identity", () => {
+  const property = { propertyName: "token.class", serviceName: "HIVE", type: "hive-site",
+    fileName: "hive-site.xml", requires_reentry: true, restore_stack_default: true };
+  const configs = (entry: object) => ({
+    HIVE: { site: { properties: { "token.class": entry } } },
+  }) as any;
+  const previous = configs(property);
+  const catalog = configs({ ...property, value: "builtin", recommendedValue: "builtin" });
+  const result = restoreInstallerDefaults(previous, catalog);
+  expect(result.HIVE.site.properties["token.class"].value).toBe("builtin");
+  expect(result.HIVE.site.properties["token.class"].recommendedValue).toBe("builtin");
+  expect(result.HIVE.site.properties["token.class"]).not.toHaveProperty("requires_reentry");
+  expect(property.requires_reentry).toBe(true);
+  for (const data of [{}, configs({ ...property, type: "foreign" })]) {
+    const missing = restoreInstallerDefaults(previous, data).HIVE.site.properties["token.class"];
+    expect(missing).not.toHaveProperty("restore_stack_default");
+    expect(missing).toMatchObject({ requires_reentry: true, missing_stack_default: true });
+    expect(missing.value).toBeUndefined();
+  }
+  const edited = configs({ ...property, value: "typed" });
+  expect(restoreInstallerDefaults(edited, catalog).HIVE.site.properties["token.class"].value).toBe("typed");
+  const unknown = configs({ ...property, restore_stack_default: undefined });
+  expect(restoreInstallerDefaults(unknown, catalog)).toBe(unknown);
+});
 
 const stackConfigurations = {
   items: [
@@ -433,6 +459,51 @@ describe("Step 7 Theme fallback", () => {
   });
 
   afterEach(cleanup);
+
+  it("finishes a missing default lookup and leaves a visible recovery action", async () => {
+    const steps = createWizardSteps();
+    steps.CONFIGURATION = { data: { configProperties: {
+      HDFS: { "hdfs-site": { errors: 0, properties: {
+        "missing.default": {
+          propertyName: "missing.default", serviceName: "HDFS",
+          type: "hdfs-site", fileName: "hdfs-site.xml",
+          requires_reentry: true, restore_stack_default: true,
+        },
+      } } },
+    } } };
+    renderStep("clusterCreation", steps);
+    expect(await screen.findByText(/missing\.default/)).toBeTruthy();
+    await waitFor(() => expect(mocks.processRecommendations).toHaveBeenCalled());
+    const property = mocks.processRecommendations.mock.calls[0][1].HDFS["hdfs-site"].properties["missing.default"];
+    expect(property.requires_reentry).toBe(true);
+    expect(property.restore_stack_default).toBeUndefined();
+    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("waits for redacted defaults before asking the advisor for an initial snapshot", async () => {
+    let resolveConfigs!: (response: typeof stackConfigurations) => void;
+    mocks.getStackConfigurations.mockImplementationOnce(
+      () => new Promise<typeof stackConfigurations>((resolve) => { resolveConfigs = resolve; }),
+    );
+    const steps = createWizardSteps();
+    steps.CONFIGURATION = { data: { configProperties: {
+      HDFS: { "hdfs-site": { errors: 0, properties: {
+        "existing.property": {
+          propertyName: "existing.property", serviceName: "HDFS",
+          type: "hdfs-site", fileName: "hdfs-site.xml",
+          requires_reentry: true, restore_stack_default: true,
+        },
+      } } },
+    } } };
+    renderStep("clusterCreation", steps);
+    await waitFor(() => expect(mocks.getStackConfigurations).toHaveBeenCalled());
+    expect(mocks.getRecommendations).not.toHaveBeenCalled();
+    resolveConfigs(stackConfigurations);
+    await waitFor(() => expect(mocks.processRecommendations).toHaveBeenCalled());
+    const snapshot = mocks.processRecommendations.mock.calls[0][1];
+    expect(snapshot.HDFS["hdfs-site"].properties["existing.property"].value).toBe("stack-default");
+    expect(snapshot.HDFS["hdfs-site"].properties["existing.property"]).not.toHaveProperty("requires_reentry");
+  });
 
   it("skips disabled configuration categories when advancing", () => {
     expect(
@@ -834,6 +905,54 @@ describe("Step 7 Theme fallback", () => {
       "edited-during-fallback"
     );
     expect(mocks.updateVisibilityForDependsOn).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not resolve a redacted credential from a Theme retry's catalog default", async () => {
+    const steps = createWizardSteps();
+    const credential = {
+      propertyName: "existing.property", type: "hdfs-site", fileName: "hdfs-site.xml",
+      serviceName: "HDFS", propertyAttributes: { type: "password" }, requires_reentry: true,
+    };
+    steps.CONFIGURATION = { data: { configProperties: {
+      HDFS: { "hdfs-site": { errors: 0, properties: { "existing.property": credential } } },
+    } } };
+    const definition = stackConfigurations.items[0].configurations[0].StackConfigurations;
+    mocks.getStackConfigurations.mockResolvedValueOnce({ items: [{ configurations: [{
+      StackConfigurations: { ...definition, property_value_attributes: { type: "password" } },
+      dependencies: [],
+    }] }] });
+    renderStep("clusterCreation", steps);
+    await screen.findByText(/Theme request failed/);
+    mocks.dispatch.mockClear();
+    mocks.getStackThemes.mockResolvedValueOnce({ items: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(mocks.updateVisibilityForDependsOn).toHaveBeenCalled());
+    const stored = mocks.dispatch.mock.calls
+      .map(([action]) => findStoredProperty(action.payload))
+      .filter(Boolean).at(-1);
+    expect(stored).toHaveProperty("requires_reentry", true);
+    expect(stored?.value).toBeUndefined();
+  });
+
+  it("rejects a Theme retry that would remove an unresolved setting from the draft", async () => {
+    const steps = createWizardSteps();
+    steps.CONFIGURATION = { data: { configProperties: {
+      HDFS: { "hdfs-site": { errors: 0, properties: {
+        "removed.property": {
+          propertyName: "removed.property", type: "hdfs-site", fileName: "hdfs-site.xml",
+          serviceName: "HDFS", propertyAttributes: { type: "password" }, requires_reentry: true,
+        },
+      } } },
+    } } };
+    renderStep("clusterCreation", steps);
+    await screen.findByText(/Theme request failed/);
+    mocks.getStackThemes.mockResolvedValueOnce({ items: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText(/refreshed catalog omitted a setting/);
+    const saved = mocks.dispatch.mock.calls
+      .map(([action]) => action.payload?.data?.configProperties)
+      .filter(Boolean).at(-1);
+    expect(saved.HDFS["hdfs-site"].properties["removed.property"].requires_reentry).toBe(true);
   });
 
   it("preserves edits made while a Theme retry is in flight", async () => {

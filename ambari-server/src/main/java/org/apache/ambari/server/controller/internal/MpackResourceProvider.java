@@ -37,6 +37,8 @@ import org.apache.ambari.server.api.services.parsers.BodyParseException;
 import org.apache.ambari.server.controller.AmbariManagementController;
 import org.apache.ambari.server.controller.MpackRequest;
 import org.apache.ambari.server.controller.MpackResponse;
+import org.apache.ambari.server.controller.predicate.AndPredicate;
+import org.apache.ambari.server.controller.predicate.EqualsPredicate;
 import org.apache.ambari.server.controller.spi.NoSuchParentResourceException;
 import org.apache.ambari.server.controller.spi.NoSuchResourceException;
 import org.apache.ambari.server.controller.spi.Predicate;
@@ -264,10 +266,25 @@ public class MpackResourceProvider extends AbstractControllerResourceProvider {
       } //Fetch an mpack based on a stackVersion query
       else if (propertyMap.containsKey(STACK_NAME_PROPERTY_ID)
               && propertyMap.containsKey(STACK_VERSION_PROPERTY_ID)) {
-        String stackName = (String) propertyMap.get(STACK_NAME_PROPERTY_ID);
-        String stackVersion = (String) propertyMap.get(STACK_VERSION_PROPERTY_ID);
+        if (!(propertyMap.get(STACK_NAME_PROPERTY_ID) instanceof String stackName) || stackName.isBlank()
+            || !(propertyMap.get(STACK_VERSION_PROPERTY_ID) instanceof String stackVersion) || stackVersion.isBlank()) {
+          throw new IllegalArgumentException("Stack name and version must be non-empty strings");
+        }
         StackEntity stackEntity = stackDAO.find(stackName, stackVersion);
+        if (stackEntity == null) {
+          throw new NoSuchResourceException("The requested stack version does not exist: " + predicate);
+        }
         mpackId = stackEntity.getMpackId();
+        // A built-in stack has no Mpack child. The flattened map loses the
+        // operators, so only an exact stack lookup may return an empty set.
+        if (mpackId == null && predicate instanceof AndPredicate and
+            && and.getPredicates().length == 2
+            && Arrays.stream(and.getPredicates()).allMatch(EqualsPredicate.class::isInstance)) {
+          return results;
+        }
+        if (mpackId == null) {
+          throw new IllegalArgumentException("An exact stack name and version are required");
+        }
         MpackResponse response = getManagementController().getMpack(mpackId);
 
         if (null != response) {

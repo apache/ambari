@@ -26,6 +26,10 @@ from unittest.mock import patch, MagicMock, Mock
 import unittest
 from ambari_commons import os_check
 import socket
+import os
+import stat
+from types import SimpleNamespace
+from unittest.mock import mock_open
 import subprocess
 from ambari_agent import hostname
 from ambari_agent.Hardware import Hardware
@@ -63,6 +67,55 @@ lo    16436   0        2      0      0      0        2      0      0      0 LRU"
   ),
 )
 class TestHardware(TestCase):
+  def recover(self, aliases, blacklist=None, mounts=None):
+    hardware = Hardware(cache_info=False)
+    disk = {"device": "/dev/vdb", "type": "ext4", "size": "1048576", "mountpoint": "/etc/hosts"}
+    data = "1 0 8:16 /hosts /etc/hosts ro - ext4 /dev/vdb rw\n" + aliases
+    info = SimpleNamespace(st_dev=os.makedev(8, 16), st_mode=stat.S_IFDIR | 0o755)
+    result = [] if mounts is None else mounts
+    with (
+      patch("builtins.open", mock_open(read_data=data)),
+      patch("ambari_agent.Hardware.path_isfile", return_value=True),
+      patch("ambari_agent.Hardware.os.stat", return_value=info),
+      patch.object(hardware, "_chk_writable_mount", side_effect=lambda p: p != "/denied"),
+    ):
+      hardware._recover_file_mounts(result, [disk], blacklist or [])
+    return [row["mountpoint"] for row in result]
+
+  def test_recover_data_disk_hidden_by_file_bind(self):
+    lines = (
+      "2 0 8:16 /a /data/volume1 rw shared:12 - ext4 /dev/vdb rw\n"
+      "3 0 8:16 /b /deploy/runtime rw - ext4 /dev/vdb rw\n"
+      "4 0 8:16 /c /data/volume1/nested rw - ext4 /dev/vdb rw\n"
+    )
+    self.assertEqual(self.recover(lines), ["/data/volume1"])
+    prior = [{"device": "/dev/mapper/disk", "mountpoint": "/deploy/runtime"}]
+    self.assertEqual(self.recover(lines, mounts=prior), ["/deploy/runtime"])
+
+  def test_recovery_respects_readonly_pseudo_and_other_devices(self):
+    lines = (
+      "2 0 8:16 /a /readonly ro - ext4 /dev/vdb rw\n"
+      "3 0 8:17 /b /other rw - ext4 /dev/vdc rw\n"
+      "4 0 8:16 /c /denied rw - ext4 /dev/vdb rw\n"
+      "5 0 8:16 /d /mnt/blocked rw - ext4 /dev/vdb rw\n"
+      "6 0 8:16 /e /tmpfs rw - tmpfs /dev/vdb rw\n"
+      "7 0 bad /a /broken rw - ext4 /dev/vdb rw\n"
+    )
+    self.assertEqual(self.recover(lines, ["/mnt/blocked"]), [])
+
+  def test_mountinfo_escapes_are_decoded_once(self):
+    line = r"2 0 8:16 /a /data\040set\134040 rw - ext4 /dev/vdb rw"
+    self.assertEqual(self.recover(line), [r"/data set\040"])
+    self.assertEqual(self.recover(line, [r"/data set\040"]), [])
+
+  def test_regular_disks_need_no_fallback(self):
+    hardware = Hardware(cache_info=False)
+    mounts = [{"device": "/dev/vda", "mountpoint": "/"}]
+    with patch("builtins.open") as reader:
+      hardware._recover_file_mounts(mounts, [], [])
+    reader.assert_not_called()
+    self.assertEqual(len(mounts), 1)
+
   @patch.object(Hardware, "osdisks", new=MagicMock(return_value=[]))
   @patch.object(Hardware, "_chk_writable_mount", new=MagicMock(return_value=True))
   @patch.object(

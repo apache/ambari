@@ -61,14 +61,8 @@ function Step10({ wizardName = "clusterCreation" }: Step10Props) {
     });
     const clusterInfoCopy = cloneDeep(clusterInfo.current);
     if (succeededHosts.length) {
-      const successStatement =
-        clusterStatus.status === "START_SKIPPED"
-          ? `Installed services successfully on ${
-              succeededHosts.length
-            } new ${pluralize(succeededHosts.length, "host")}`
-          : `Installed and started services successfully on ${
-              succeededHosts.length
-            } new ${pluralize(succeededHosts.length, "host")}`;
+      const action = clusterStatus.status === "START_SKIPPED" ? "Installed" : "Installed and started";
+      const successStatement = `${action} services successfully on ${pluralize(succeededHosts.length, "host")}`;
       get(find(clusterInfoCopy, ["id", 1]), "status").push({
         id: 1,
         color: "text-success",
@@ -76,7 +70,7 @@ function Step10({ wizardName = "clusterCreation" }: Step10Props) {
       });
     }
     if (warnedHosts.length) {
-      const warnStatement = warnedHosts.length + "warnings";
+      const warnStatement = pluralize(warnedHosts.length, "warning");
       get(find(clusterInfoCopy, ["id", 1]), "status").push({
         id: 2,
         color: "text-warning",

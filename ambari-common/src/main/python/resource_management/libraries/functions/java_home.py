@@ -25,6 +25,11 @@ from resource_management.libraries.functions.default import default
 
 
 def resolve_java_home(service_name, component_name=None, default_home=None):
+  override = resolve_java_override(service_name, component_name)
+  return override["home"] if override else default_home
+
+
+def resolve_java_override(service_name, component_name=None):
   """Resolve a validated per-service Java home override.
 
   ``cluster-env/java_home_overrides`` is intentionally explicit: the default
@@ -34,7 +39,7 @@ def resolve_java_home(service_name, component_name=None, default_home=None):
   """
   raw_overrides = default("/configurations/cluster-env/java_home_overrides", "{}")
   if raw_overrides in (None, ""):
-    return default_home
+    return None
   if isinstance(raw_overrides, str):
     try:
       overrides = json.loads(raw_overrides)
@@ -51,7 +56,7 @@ def resolve_java_home(service_name, component_name=None, default_home=None):
       selected = overrides[key]
       break
   if selected is None:
-    return default_home
+    return None
   if not isinstance(selected, dict):
     raise Fail(f"Java override for {key} must be an object")
   home = selected.get("home")
@@ -70,4 +75,4 @@ def resolve_java_home(service_name, component_name=None, default_home=None):
     isinstance(version, bool) or not isinstance(version, int) or version < 1
   ):
     raise Fail(f"Java override version for {key} must be a positive integer")
-  return home
+  return {"home": home, "version": version}

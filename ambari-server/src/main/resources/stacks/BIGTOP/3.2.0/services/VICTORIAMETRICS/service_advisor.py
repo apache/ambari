@@ -17,9 +17,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-import imp
 import os
 import traceback
+
+from ambari_commons import import_utils
 
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -30,8 +31,8 @@ try:
   if "BASE_SERVICE_ADVISOR" in os.environ:
     PARENT_FILE = os.environ["BASE_SERVICE_ADVISOR"]
   with open(PARENT_FILE, "rb") as fp:
-    service_advisor = imp.load_module(
-      "service_advisor", fp, PARENT_FILE, (".py", "rb", imp.PY_SOURCE)
+    service_advisor = import_utils.load_module(
+      "service_advisor", fp, PARENT_FILE, (".py", "rb", import_utils.PY_SOURCE)
     )
 except Exception:
   traceback.print_exc()

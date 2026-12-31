@@ -17,6 +17,12 @@ under the License.
 -->
 <configuration>
   <property>
+    <name>zeppelin.interpreter.localRepo</name>
+    <value>/var/lib/zeppelin/local-repo</value>
+    <description>Keep downloaded interpreter dependencies outside the package-owned Zeppelin home.</description>
+    <on-ambari-upgrade add="false" />
+  </property>
+  <property>
     <name>zeppelin.config.fs.dir</name>
     <value>file:///var/lib/zeppelin/config</value>
     <description>Keep mutable interpreter settings in a writable local state directory, independently of notebook storage and managed configuration files.</description>

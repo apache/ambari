@@ -61,9 +61,15 @@ export const useHostChecks = (
 ) => {
   const { clusterName, ambariProperties } = useContext(AppContext);
 
-  const [requestID, setRequestID] = useState<number>(
+  const [requestID, updateRequestID] = useState<number>(
     recovery.initialRequestID ?? -1,
   );
+  const activeRequest = useRef(requestID);
+  const pendingPoll = useRef<number | null>(null);
+  const setRequestID = (id: number) => {
+    activeRequest.current = id;
+    updateRequestID(id);
+  };
   const [warningData, setWarningData] = useState<any>(
     recovery.initialWarningData || initialWarningData,
   );
@@ -80,16 +86,26 @@ export const useHostChecks = (
   const dataForHostCheck = useRef({});
 
   const getHostCheckTasks = async () => {
-    // Don't attempt API call with invalid requestID
-    if (requestID === -1) {
+    // A restored request can be polled both on mount and when polling resumes.
+    if (requestID === -1 || activeRequest.current !== requestID || pendingPoll.current === requestID) {
       return;
     }
-
-    const response = await HostsApi.getRequestStatus(
-      requestID,
-      "Requests/inputs,Requests/request_status,Requests/end_time,tasks/Tasks/host_name,tasks/Tasks/structured_out/host_resolution_check/hosts_with_failures,tasks/Tasks/structured_out/host_resolution_check/failed_count,tasks/Tasks/structured_out/installed_packages,tasks/Tasks/structured_out/last_agent_env_check,tasks/Tasks/structured_out/transparentHugePage,tasks/Tasks/structured_out/java_home_check/exit_code,tasks/Tasks/stdout,tasks/Tasks/stderr,tasks/Tasks/error_log,tasks/Tasks/command_detail,tasks/Tasks/status&minimal_response=true"
-    );
-    await getHostCheckTasksSuccess(response);
+    pendingPoll.current = requestID;
+    try {
+      const response = await HostsApi.getRequestStatus(
+        requestID,
+        "Requests/id,Requests/inputs,Requests/request_status,Requests/end_time,tasks/Tasks/request_id,tasks/Tasks/host_name,tasks/Tasks/structured_out/host_resolution_check/hosts_with_failures,tasks/Tasks/structured_out/host_resolution_check/failed_count,tasks/Tasks/structured_out/installed_packages,tasks/Tasks/structured_out/last_agent_env_check,tasks/Tasks/structured_out/transparentHugePage,tasks/Tasks/structured_out/java_home_check/exit_code,tasks/Tasks/stdout,tasks/Tasks/stderr,tasks/Tasks/error_log,tasks/Tasks/command_detail,tasks/Tasks/status&minimal_response=true"
+      );
+      if (
+        activeRequest.current !== requestID ||
+        response?.Requests?.id !== requestID ||
+        !Array.isArray(response.tasks) || !response.tasks.length ||
+        response.tasks.some((task: any) => task?.Tasks?.request_id !== requestID)
+      ) return;
+      await getHostCheckTasksSuccess(response);
+    } finally {
+      if (pendingPoll.current === requestID) pendingPoll.current = null;
+    }
   };
 
   const { pausePolling, resumePolling } = usePolling(getHostCheckTasks, 1000);
@@ -141,6 +157,7 @@ export const useHostChecks = (
   };
 
   const stopHostCheck = () => {
+    setRequestID(-1);
     setIsHostCheckRunning(false);
     pausePolling();
     cleanup();
@@ -236,13 +253,13 @@ export const useHostChecks = (
     let warnings: any[] = [];
     let warning;
     let hosts: any[] = [];
-    let warningCategories = {
-      fileFoldersWarnings: {},
-      packagesWarnings: {},
-      processesWarnings: {},
-      servicesWarnings: {},
-      usersWarnings: {},
-      alternativeWarnings: {},
+    const warningCategories = {
+      fileFoldersWarnings: new Map(),
+      packagesWarnings: new Map(),
+      processesWarnings: new Map(),
+      servicesWarnings: new Map(),
+      usersWarnings: new Map(),
+      alternativeWarnings: new Map(),
     };
 
     sortPropertyLight(data.tasks, "Tasks.host_name").forEach((_task: any) => {
@@ -271,7 +288,7 @@ export const useHostChecks = (
         []
       );
       stackFoldersAndFiles.forEach((path: any) => {
-        warning = get(warningCategories, "fileFoldersWarnings." + path.name);
+        warning = warningCategories.fileFoldersWarnings.get(path.name);
         if (warning) {
           warning.hosts.push(hostName);
           warning.hostsLong.push(hostName);
@@ -282,7 +299,7 @@ export const useHostChecks = (
             hostsLong: [hostName],
             category: "fileFolders",
           };
-          set(warningCategories, "fileFoldersWarnings." + path.name, warning);
+          warningCategories.fileFoldersWarnings.set(path.name, warning);
         }
         host.warnings.push(warning);
       });
@@ -295,10 +312,7 @@ export const useHostChecks = (
       if (!isEmpty(_hostPackagesData)) {
         get(_hostPackagesData, "installedPackages", []).forEach(
           (_package: any) => {
-            warning = get(
-              warningCategories,
-              "packagesWarnings." + _package.name
-            );
+            warning = warningCategories.packagesWarnings.get(_package.name);
             if (warning) {
               warning.hosts.push(hostName);
               warning.hostsLong.push(hostName);
@@ -311,11 +325,7 @@ export const useHostChecks = (
                 hostsLong: [hostName],
                 category: "packages",
               };
-              set(
-                warningCategories,
-                "packagesWarnings." + _package.name,
-                warning
-              );
+              warningCategories.packagesWarnings.set(_package.name, warning);
             }
             host.warnings.push(warning);
           }
@@ -330,7 +340,7 @@ export const useHostChecks = (
 
       if (javaProcs) {
         javaProcs.forEach((process: any) => {
-          warning = get(warningCategories, "processesWarnings." + process.pid);
+          warning = warningCategories.processesWarnings.get(process.pid);
           if (warning) {
             warning.hosts.push(hostName);
             warning.hostsLong.push(hostName);
@@ -348,7 +358,7 @@ export const useHostChecks = (
               pid: process.pid,
               command: command,
             };
-            set(warningCategories, "processesWarnings." + process.pid, warning);
+            warningCategories.processesWarnings.set(process.pid, warning);
           }
           host.warnings.push(warning);
         });
@@ -358,10 +368,7 @@ export const useHostChecks = (
       if (liveServices) {
         liveServices.forEach((service: any) => {
           if (service.status === "Unhealthy") {
-            warning = get(
-              warningCategories,
-              "servicesWarnings." + service.name
-            );
+            warning = warningCategories.servicesWarnings.get(service.name);
             if (warning) {
               warning.hosts.push(hostName);
               warning.hostsLong.push(hostName);
@@ -372,11 +379,7 @@ export const useHostChecks = (
                 hostsLong: [hostName],
                 category: "services",
               };
-              set(
-                warningCategories,
-                "servicesWarnings" + service.name,
-                warning
-              );
+              warningCategories.servicesWarnings.set(service.name, warning);
             }
             host.warnings.push(warning);
           }
@@ -387,7 +390,7 @@ export const useHostChecks = (
       let existingUsers = lastAgentEnvCheck.existingUsers;
       if (existingUsers) {
         existingUsers.forEach((user: any) => {
-          warning = get(warningCategories, "usersWarnings." + user.name);
+          warning = warningCategories.usersWarnings.get(user.name);
           if (warning) {
             warning.hosts.push(hostName);
             warning.hostsLong.push(hostName);
@@ -398,7 +401,7 @@ export const useHostChecks = (
               hostsLong: [hostName],
               category: "users",
             };
-            set(warningCategories, "usersWarnings." + user.name, warning);
+            warningCategories.usersWarnings.set(user.name, warning);
           }
           host.warnings.push(warning);
         });
@@ -448,10 +451,7 @@ export const useHostChecks = (
 
       if (lastAgentEnvCheck.alternatives) {
         lastAgentEnvCheck.alternatives.forEach((alternative: any) => {
-          warning = get(
-            warningCategories,
-            "alternativeWarnings" + alternative.name
-          );
+          warning = warningCategories.alternativeWarnings.get(alternative.name);
           if (warning) {
             warning.hosts.push(hostName);
             warning.hostsLong.push(hostName);
@@ -463,11 +463,7 @@ export const useHostChecks = (
               hostsLong: [hostName],
               category: "alternatives",
             };
-            set(
-              warningCategories,
-              "alternativeWarnings" + alternative.name,
-              warning
-            );
+            warningCategories.alternativeWarnings.set(alternative.name, warning);
           }
           host.warnings.push(warning);
         });
@@ -495,11 +491,8 @@ export const useHostChecks = (
       hosts.push(host);
     });
 
-    for (let categoryId in warningCategories) {
-      let category = get(warningCategories, categoryId);
-      for (let warningId in category) {
-        warnings.push(category[warningId]);
-      }
+    for (const category of Object.values(warningCategories)) {
+      warnings.push(...category.values());
     }
 
     hosts.unshift({
@@ -516,13 +509,13 @@ export const useHostChecks = (
     let warnings: any[] = [];
     let warning;
     let hosts: any[] = [];
-    let warningCategories = {
-      fileFoldersWarnings: {},
-      packagesWarnings: {},
-      processesWarnings: {},
-      servicesWarnings: {},
-      usersWarnings: {},
-      alternativeWarnings: {},
+    const warningCategories = {
+      fileFoldersWarnings: new Map(),
+      packagesWarnings: new Map(),
+      processesWarnings: new Map(),
+      servicesWarnings: new Map(),
+      usersWarnings: new Map(),
+      alternativeWarnings: new Map(),
     };
 
     sortPropertyLight(data.items, "Hosts.host_name").forEach((_host: any) => {
@@ -540,7 +533,7 @@ export const useHostChecks = (
         []
       );
       stackFoldersAndFiles.forEach((path: any) => {
-        warning = get(warningCategories, "fileFoldersWarnings." + path.name);
+        warning = warningCategories.fileFoldersWarnings.get(path.name);
         if (warning) {
           warning.hosts.push(_host.Hosts.host_name);
           warning.hostsLong.push(_host.Hosts.host_name);
@@ -551,7 +544,7 @@ export const useHostChecks = (
             hostsLong: [_host.Hosts.host_name],
             category: "fileFolders",
           };
-          set(warningCategories, "fileFoldersWarnings." + path.name, warning);
+          warningCategories.fileFoldersWarnings.set(path.name, warning);
         }
         host.warnings.push(warning);
       });
@@ -561,7 +554,7 @@ export const useHostChecks = (
       );
       if (_hostPackagesData) {
         _hostPackagesData.installedPackages.forEach((_package: any) => {
-          warning = get(warningCategories, "packagesWarnings." + _package.name);
+          warning = warningCategories.packagesWarnings.get(_package.name);
           if (warning) {
             warning.hosts.push(_host.Hosts.host_name);
             warning.hostsLong.push(_host.Hosts.host_name);
@@ -574,11 +567,7 @@ export const useHostChecks = (
               hostsLong: [_host.Hosts.host_name],
               category: "packages",
             };
-            set(
-              warningCategories,
-              "packagesWarnings." + _package.name,
-              warning
-            );
+            warningCategories.packagesWarnings.set(_package.name, warning);
           }
           host.warnings.push(warning);
         });
@@ -589,7 +578,7 @@ export const useHostChecks = (
         : _host.Hosts.last_agent_env.javaProcs;
       if (javaProcs) {
         javaProcs.forEach((process: any) => {
-          warning = get(warningCategories, "processesWarnings." + process.pid);
+          warning = warningCategories.processesWarnings.get(process.pid);
           if (warning) {
             warning.hosts.push(_host.Hosts.host_name);
             warning.hostsLong.push(_host.Hosts.host_name);
@@ -607,7 +596,7 @@ export const useHostChecks = (
               pid: process.pid,
               command: command,
             };
-            set(warningCategories, "processesWarnings." + process.pid, warning);
+            warningCategories.processesWarnings.set(process.pid, warning);
           }
           host.warnings.push(warning);
         });
@@ -620,10 +609,7 @@ export const useHostChecks = (
         _host.Hosts.last_agent_env.hostHealth.liveServices.forEach(
           (service: any) => {
             if (service.status === "Unhealthy") {
-              warning = get(
-                warningCategories,
-                "servicesWarnings" + service.name
-              );
+              warning = warningCategories.servicesWarnings.get(service.name);
               if (warning) {
                 warning.hosts.push(_host.Hosts.host_name);
                 warning.hostsLong.push(_host.Hosts.host_name);
@@ -634,11 +620,7 @@ export const useHostChecks = (
                   hostsLong: [_host.Hosts.host_name],
                   category: "services",
                 };
-                set(
-                  warningCategories,
-                  "servicesWarnings" + service.name,
-                  warning
-                );
+                warningCategories.servicesWarnings.set(service.name, warning);
               }
               host.warnings.push(warning);
             }
@@ -648,7 +630,7 @@ export const useHostChecks = (
 
       if (_host.Hosts.last_agent_env.existingUsers) {
         _host.Hosts.last_agent_env.existingUsers.forEach((user: any) => {
-          warning = get(warningCategories, "usersWarnings." + user.name);
+          warning = warningCategories.usersWarnings.get(user.name);
           if (warning) {
             warning.hosts.push(_host.Hosts.host_name);
             warning.hostsLong.push(_host.Hosts.host_name);
@@ -659,7 +641,7 @@ export const useHostChecks = (
               hostsLong: [_host.Hosts.host_name],
               category: "users",
             };
-            set(warningCategories, "usersWarnings." + user.name, warning);
+            warningCategories.usersWarnings.set(user.name, warning);
           }
           host.warnings.push(warning);
         });
@@ -708,10 +690,7 @@ export const useHostChecks = (
 
       if (_host.Hosts.last_agent_env.alternatives) {
         _host.Hosts.last_agent_env.alternatives.forEach((alternative: any) => {
-          warning = get(
-            warningCategories,
-            "alternativeWarnings" + alternative.name
-          );
+          warning = warningCategories.alternativeWarnings.get(alternative.name);
           if (warning) {
             warning.hosts.push(_host.Hosts.host_name);
             warning.hostsLong.push(_host.Hosts.host_name);
@@ -723,11 +702,7 @@ export const useHostChecks = (
               hostsLong: [_host.Hosts.host_name],
               category: "alternatives",
             };
-            set(
-              warningCategories,
-              "alternativeWarnings" + alternative.name,
-              warning
-            );
+            warningCategories.alternativeWarnings.set(alternative.name, warning);
           }
           host.warnings.push(warning);
         });
@@ -755,11 +730,8 @@ export const useHostChecks = (
       hosts.push(host);
     });
 
-    for (let categoryId in warningCategories) {
-      let category = get(warningCategories, categoryId);
-      for (let warningId in category) {
-        warnings.push(category[warningId]);
-      }
+    for (const category of Object.values(warningCategories)) {
+      warnings.push(...category.values());
     }
 
     hosts.unshift({
@@ -1102,12 +1074,16 @@ export const useHostChecks = (
   };
 
   const getHostCheckTasksSuccess = async (data: any) => {
-    if (isEmpty(data)) {
-      getGeneralHostCheck();
-      return;
-    }
     if (finishStates.includes(get(data, "Requests.request_status"))) {
-      if (get(data, "Requests.inputs", "").includes("last_agent_env_check")) {
+      let inputs;
+      try {
+        inputs = JSON.parse(data.Requests.inputs);
+      } catch {
+        return;
+      }
+      if (typeof inputs?.check_execute_list !== "string") return;
+      const checks = inputs.check_execute_list.split(",").map((check: string) => check.trim());
+      if (checks.includes("last_agent_env_check")) {
         pausePolling();
         hostsPackagesData.current = get(data, "tasks", []).map((task: any) => {
           const installedPackages = get(
@@ -1127,16 +1103,17 @@ export const useHostChecks = (
         });
         hostCheckResult.current = data;
         await getHostInfo();
+        if (activeRequest.current !== requestID) return;
         try {
           await launchJdkCheck();
         } catch {
           finishHostCheck();
         }
-      } else if (get(data, "Requests.inputs", "").includes("java_home_check")) {
+      } else if (checks.includes("java_home_check")) {
         parseJdkCheckResults(data);
         finishHostCheck();
       } else if (
-        get(data, "Requests.inputs", "").includes("host_resolution_check")
+        checks.includes("host_resolution_check")
       ) {
         parseHostNameResolution(data);
         getGeneralHostCheck();

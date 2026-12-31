@@ -18,6 +18,8 @@ limitations under the License.
 """
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
@@ -97,6 +99,59 @@ class TestCommandStatusDict(TestCase):
       self._command(task_id, cluster_id),
       self._report(task_id, marker, cluster_id),
     )
+
+  def test_reporter_can_register_while_a_new_status_waits_for_the_transport(self):
+    self._queue_terminal_report(1)
+    periodic_batch = self.statuses.generate_report()
+    periodic_revisions = self.statuses.generated_report_revisions.copy()
+    waiting = Event()
+    release = Event()
+
+    def send(**kwargs):
+      if kwargs["message"]["clusters"]["1"][0]["taskId"] == 2:
+        waiting.set()
+        if not release.wait(5):
+          raise TimeoutError("Timed out waiting for the concurrent reporter")
+      return self._send(**kwargs)
+
+    self.initializer.connection.send.side_effect = send
+    with ThreadPoolExecutor(max_workers=2) as pool:
+      update = pool.submit(self.statuses.put_command_status, self._command(2), self._report(2))
+      try:
+        self.assertTrue(waiting.wait(2))
+        # A reporter holding the transport lock enters its pre-send callback.
+        pending = pool.submit(
+          self.statuses.force_update_to_server, periodic_batch, periodic_revisions
+        )
+        sent, correlation_id = pending.result(timeout=2)
+        self.assertTrue(sent)
+        self.statuses.acknowledge_batch(correlation_id)
+        self.assertNotIn(1, self.statuses.current_state)
+        self.assertIn(2, self.statuses.current_state)
+      finally:
+        release.set()
+      update.result(timeout=2)
+    self.assertEqual({1}, set(self.statuses.pending_batches))
+    self.statuses.acknowledge_batch(1)
+    self.assertFalse(self.statuses.current_state)
+
+  def test_superseded_reports_are_not_transmitted_after_the_terminal_status(self):
+    self._queue_terminal_report(1, "first")
+    self._queue_terminal_report(2, "other")
+    batch = self.statuses.generate_report()
+    revisions = self.statuses.generated_report_revisions.copy()
+    self.statuses.put_command_status(self._command(1), self._report(1, "new"))
+
+    sent, correlation_id = self.statuses.force_update_to_server(batch, revisions)
+    self.assertTrue(sent)
+    self.assertEqual([2], [r["taskId"] for r in self.sent_reports[correlation_id]["1"]])
+    self.statuses.acknowledge_batch(correlation_id)
+    self.assertEqual("new", self.statuses.get_command_status(1)["marker"])
+    self.assertNotIn(2, self.statuses.current_state)
+    self.assertEqual((False, None), self.statuses.force_update_to_server(batch, revisions))
+    self.assertEqual({0}, set(self.statuses.pending_batches))
+    self.statuses.acknowledge_batch(0)
+    self.assertFalse(self.statuses.current_state)
 
   def test_put_terminal_status_is_cleared_only_after_success_ack(self):
     command = self._command(1)

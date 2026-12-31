@@ -134,7 +134,7 @@ class TestZeppelinBigtop(TestCase):
     )["BIGTOP"]["stack-select"]["ZEPPELIN"]["ZEPPELIN_SERVER"]
     self.assertEqual("zeppelin-server", stack_packages["STACK-SELECT-PACKAGE"])
     for scope in ("INSTALL", "PATCH", "STANDARD"):
-      self.assertEqual(["zeppelin"], stack_packages[scope])
+      self.assertEqual(["zeppelin-server"], stack_packages[scope])
 
   def test_new_install_requires_safe_shiro_input_without_local_accounts(self):
     root = ET.parse(

@@ -104,6 +104,29 @@ class TestServiceAdvisor(TestCase):
     )
     self.assertEqual(len(validations), 0)
 
+  def test_hdfs_router_requires_explicit_host_selection(self):
+    path = os.path.join(
+      self.resources_path, "stacks/BIGTOP/3.2.0/services/HDFS/service_advisor.py"
+    )
+    with open(path, "rb") as fp:
+      module = import_utils.load_module(
+        "hdfs_service_advisor", fp, path, (".py", "rb", import_utils.PY_SOURCE)
+      )
+    advisor = module.HDFSServiceAdvisor()
+    hosts = ["host1", "host2"]
+    for component, cardinality, assigned, free, expected in (
+      ("ROUTER", "0+", [], ["host2"], []),
+      ("ROUTER", "0+", [], [], []),
+      ("ROUTER", "0+", ["host1"], ["host2"], ["host1"]),
+      ("NFS_GATEWAY", "0+", [], ["host2"], []),
+      ("DATANODE", "1+", [], ["host2"], ["host2"]),
+    ):
+      with self.subTest(component=component, assigned=assigned, free=free):
+        definition = self._component(component, "SLAVE", cardinality, assigned)
+        self.assertEqual(
+          expected, advisor.getHostsForSlaveComponent({}, {}, definition, hosts, free)
+        )
+
   def test_victoria_metrics_single_mode_layout(self):
     advisor = self.victoria_metrics_advisor_impl.VictoriaMetricsServiceAdvisor()
     services = self._victoria_metrics_services("single")

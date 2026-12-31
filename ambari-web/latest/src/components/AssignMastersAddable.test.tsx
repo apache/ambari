@@ -663,10 +663,7 @@ describe("master assignment validation", () => {
         />
       </AppContext.Provider>,
     );
-    await waitFor(() => {
-      expect(apiMocks.postRecommendations).toHaveBeenCalledTimes(5);
-    });
-    expect(dispatch).toHaveBeenCalledWith(
+    await waitFor(() => expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         advisorInputKey: "input-a",
         mastersData: expect.arrayContaining([
@@ -690,7 +687,8 @@ describe("master assignment validation", () => {
           }),
         ]),
       }),
-    );
+    ));
+    expect(apiMocks.postRecommendations).toHaveBeenCalledTimes(5);
 
     dispatch.mockClear();
     rendered.rerender(
@@ -719,10 +717,7 @@ describe("master assignment validation", () => {
         />
       </AppContext.Provider>,
     );
-    await waitFor(() => {
-      expect(apiMocks.postRecommendations).toHaveBeenCalledTimes(7);
-    });
-    expect(dispatch).toHaveBeenCalledWith(
+    await waitFor(() => expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         advisorInputKey: "input-b",
         mastersData: expect.arrayContaining([
@@ -743,7 +738,8 @@ describe("master assignment validation", () => {
           }),
         ]),
       }),
-    );
+    ));
+    expect(apiMocks.postRecommendations).toHaveBeenCalledTimes(7);
   });
 
   it("reports host loading failures and offers retry", async () => {

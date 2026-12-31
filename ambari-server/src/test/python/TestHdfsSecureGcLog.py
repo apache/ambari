@@ -32,8 +32,8 @@ ENVIRONMENT = (
 
 
 class TestHdfsSecureGcLog(unittest.TestCase):
-  def options(self, launcher, unified=True):
-    document = ET.parse(ENVIRONMENT)
+  def options(self, launcher, unified=True, environment=ENVIRONMENT):
+    document = ET.parse(environment)
     content = next(prop.findtext("value") for prop in document.findall("property") if prop.findtext("name") == "content")
     assignment = next(line for line in content.splitlines() if line.startswith("HADOOP_DATANODE_OPTS="))
     start = content.index('if [ "$ambari_java_major" != 8 ]')
@@ -48,6 +48,15 @@ class TestHdfsSecureGcLog(unittest.TestCase):
     options = self.options("root")
     self.assertIn("file=/var/log/hadoop/data_user/gc-datanode.log:", options)
     self.assertNotIn("/var/log/hadoop/root/", options)
+
+  def test_bigtop_360_datanode_log_directory_does_not_depend_on_launcher(self):
+    environment = ENVIRONMENT.parents[4] / "3.6.0/services/HDFS/configuration/hadoop-env.xml"
+    for launcher in ("root", "data_user"):
+      for unified in (True, False):
+        with self.subTest(launcher=launcher, unified=unified):
+          options = self.options(launcher, unified, environment)
+          self.assertIn("/var/log/hadoop/data_user/gc-datanode.log", options)
+          self.assertNotIn("/var/log/hadoop/root/", options)
 
   def test_unprivileged_launcher_uses_the_same_service_log_directory(self):
     self.assertIn("file=/var/log/hadoop/data_user/gc-datanode.log:", self.options("data_user"))

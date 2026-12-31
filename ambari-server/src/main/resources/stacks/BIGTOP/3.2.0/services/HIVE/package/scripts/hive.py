@@ -20,7 +20,8 @@ limitations under the License.
 
 # Python Imports
 import os
-from contextlib import nullcontext
+import subprocess
+from contextlib import ExitStack, nullcontext
 from urllib.parse import urlparse
 
 # Ambari Commons & Resource Management Imports
@@ -150,8 +151,62 @@ def hive(name=None):
     setup_metastore()
 
 
+def _queue_external_warehouse(params):
+  # Preserve the resource provider's immutable-path handling for existing
+  # warehouses. A new parent must not inherit the HDFS client's owner.
+  params.HdfsResource(
+    params.hive_metastore_warehouse_external_dir,
+    type="directory",
+    action="create_on_execute",
+    owner=params.hive_user,
+    group=params.user_group,
+    mode=0o1777,
+  )
+
+
 def setup_hiveserver2():
   import params
+  from hive_tez_runtime import stage_tez_runtime
+  from resource_management.libraries.providers.hdfs_resource import WebHDFSUtil
+
+  # TEZ_CLIENT is installed before HDFS is up. Stage its managed files
+  # alongside the other DFS resources required at HiveServer2 startup.
+  with ExitStack() as resources:
+    environment = None
+
+    def web():
+      nonlocal environment
+      if params.security_enabled and environment is None:
+        cache = resources.enter_context(
+          PrivateKerberosCache(
+            params.hdfs_user, params.user_group, params.tmp_dir, "ambari-hive-tez-"
+          )
+        )
+        cache.kinit(
+          params.kinit_path_local, params.hdfs_user_keytab, params.hdfs_principal_name
+        )
+        environment = cache.environment
+      return WebHDFSUtil(
+        {"dfs.https.enable": "false", **params.hdfs_site},
+        urlparse(params.default_fs).netloc,
+        params.hdfs_user,
+        params.security_enabled,
+        environment=environment,
+      )
+
+    def dfs(*args):
+      code, _, _ = shell.call(
+        ("hdfs", "dfs", *args),
+        stderr=subprocess.PIPE,
+        user=params.hdfs_user,
+        env=environment,
+        path=params.execute_path,
+        timeout=120,
+        timeout_kill_strategy=TerminateStrategy.KILL_PROCESS_GROUP,
+      )
+      return code
+
+    server_site = stage_tez_runtime(params, dfs, web)
 
   File(
     params.start_hiveserver2_path,
@@ -164,7 +219,7 @@ def setup_hiveserver2():
   XmlConfig(
     "hiveserver2-site.xml",
     conf_dir=params.hive_conf_dir,
-    configurations=params.config["configurations"]["hiveserver2-site"],
+    configurations=server_site,
     configuration_attributes=params.config["configurationAttributes"][
       "hiveserver2-site"
     ],
@@ -179,6 +234,16 @@ def setup_hiveserver2():
     or params.whs_dir_protocol == urlparse(params.default_fs).scheme
   ):
     if not is_empty(params.tez_hook_proto_base_directory):
+      # A blueprint may start HiveServer2 before the remote metastore.
+      warehouse = urlparse(params.hive_metastore_warehouse_external_dir)
+      default_fs = urlparse(params.default_fs)
+      if (
+        default_fs.scheme == "hdfs"
+        and warehouse.scheme in ("", default_fs.scheme)
+        and warehouse.netloc in ("", default_fs.netloc)
+        and warehouse.path.rstrip("/")
+      ):
+        _queue_external_warehouse(params)
       params.HdfsResource(
         params.tez_hook_proto_base_directory,
         type="directory",
@@ -301,14 +366,7 @@ def create_hive_hdfs_dirs():
     # Create Hive Metastore Warehouse Dir
     external_dir = params.hive_metastore_warehouse_external_dir
     managed_dir = params.hive_metastore_warehouse_dir
-    params.HdfsResource(
-      external_dir,
-      type="directory",
-      action="create_on_execute",
-      owner=params.hive_user,
-      group=params.user_group,
-      mode=0o1777,
-    )
+    _queue_external_warehouse(params)
     params.HdfsResource(
       managed_dir,
       type="directory",

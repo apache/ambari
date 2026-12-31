@@ -147,6 +147,12 @@ class Environment(object):
       ret, out = shell.call(cond)
       return ret == 0
 
+    if isinstance(cond, (list, tuple)):
+      if not cond or not all(isinstance(arg, str) for arg in cond) or not cond[0]:
+        raise ValueError("A command condition requires an executable and string arguments")
+      ret, _ = shell.call(cond, shell=False)
+      return ret == 0
+
     raise Exception(f"Unknown condition type {cond!r}")
 
   def run(self):

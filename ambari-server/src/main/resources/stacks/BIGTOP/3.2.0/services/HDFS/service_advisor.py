@@ -202,7 +202,7 @@ class HDFSServiceAdvisor(service_advisor.ServiceAdvisor):
     )
 
   def isComponentUsingCardinalityForLayout(self, componentName):
-    return componentName == "NFS_GATEWAY"
+    return componentName in ("NFS_GATEWAY", "ROUTER")
 
 
 class HDFSRecommender(service_advisor.ServiceAdvisor):

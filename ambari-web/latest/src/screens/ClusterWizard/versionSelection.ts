@@ -42,6 +42,25 @@ export function sortVersionDefinitions<T extends {
   ));
 }
 
+type StackIdentity = {
+  id: string | number;
+  stack_name: string;
+  stack_version: string;
+  repository_version: string;
+};
+
+export function registeredRepository<T extends { VersionDefinition: StackIdentity }>(
+  definitions: T[], selected: StackIdentity,
+): T | undefined {
+  const matches = definitions.filter(({ VersionDefinition: current }) =>
+    /^\d+$/.test(String(current.id))
+    && current.stack_name === selected.stack_name
+    && current.stack_version === selected.stack_version
+    && current.repository_version === selected.repository_version,
+  );
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 function jdkFeatureVersion(value: string): number | undefined {
   const parts = versionParts(value);
   return parts[0] === 1 ? parts[1] : parts[0];

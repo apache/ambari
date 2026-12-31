@@ -241,14 +241,32 @@ class TestBigtop360Stack(unittest.TestCase):
   def test_tez_module_options_preserve_defaults_and_java8_compatibility(self):
     inherited = ET.parse(STACKS / "3.2.0/services/TEZ/configuration/tez-site.xml")
     defaults = {prop.findtext("name"): prop.findtext("value") for prop in inherited.findall("property")}
-    overrides = ET.parse(STACK / "services/TEZ/configuration/tez-site.xml")
-    self.assertEqual(2, len(overrides.findall("property")))
-    for prop in overrides.findall("property"):
-      self.assertEqual(
-        defaults[prop.findtext("name")]
-        + " -XX:+IgnoreUnrecognizedVMOptions --add-opens=java.base/java.lang=ALL-UNNAMED",
-        prop.findtext("value"),
-      )
+    opened_packages = (
+      "java.lang", "java.net", "java.util", "java.util.concurrent",
+      "java.util.concurrent.atomic", "java.nio", "java.lang.reflect",
+    )
+    module_options = [
+      f"--add-opens=java.base/{package}=ALL-UNNAMED" for package in opened_packages
+    ]
+    for version in ("3.3.0", "3.6.0"):
+      with self.subTest(stack=version):
+        stack = STACKS / version
+        options = {}
+        seen = set()
+        while stack.name != "3.2.0":
+          self.assertNotIn(stack.name, seen)
+          seen.add(stack.name)
+          config = stack / "services/TEZ/configuration/tez-site.xml"
+          if config.exists():
+            for prop in ET.parse(config).findall("property"):
+              options.setdefault(prop.findtext("name"), prop.findtext("value"))
+          stack = STACKS / ET.parse(stack / "metainfo.xml").findtext("extends")
+        for role in ("am", "task"):
+          key = f"tez.{role}.launch.cluster-default.cmd-opts"
+          self.assertEqual(
+            " ".join([defaults[key], "-XX:+IgnoreUnrecognizedVMOptions", *module_options]),
+            options.get(key),
+          )
 
   def test_native_selector_contract_includes_solr_and_ats_client(self):
     definition = ET.parse(STACK / "configuration/cluster-env.xml")

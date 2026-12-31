@@ -47,7 +47,7 @@ vi.mock("../../components/StepWizard/WizardFooter", () => ({
 
 import Step10 from "./Step10";
 
-function wizardState(prefix: "clusterCreation" | "addService") {
+function wizardState(prefix: "clusterCreation" | "addService", statuses: string[]) {
   return {
     [`${prefix}Steps`]: {
       NAME: { data: { clusterName: "cluster1" } },
@@ -57,16 +57,16 @@ function wizardState(prefix: "clusterCreation" | "addService") {
       INSTALL_START_TEST: {
         data: {
           clusterStatus: { status: "STARTED" },
-          hostInfo: [],
+          hostInfo: statuses.map((status, index) => ({ name: `worker${index}`, status, logTasks: [] })),
         },
       },
     },
   };
 }
 
-function renderStep(wizardName: "clusterCreation" | "addService") {
+function renderStep(wizardName: "clusterCreation" | "addService", statuses: string[] = []) {
   const contextValue = {
-    state: wizardState(wizardName),
+    state: wizardState(wizardName, statuses),
     flushStateToDb: mocks.flushStateToDb,
     stepWizardUtilities: { currentStep: { name: "SUMMARY" } },
   };
@@ -89,6 +89,12 @@ describe("installation Summary completion", () => {
   });
 
   afterEach(() => cleanup());
+
+  it("counts successful hosts once and separates the warning count", async () => {
+    renderStep("clusterCreation", ["success", "success", "warning"]);
+    expect(await screen.findByText("Installed and started services successfully on 2 hosts")).toBeTruthy();
+    expect(screen.getByText("1 warning")).toBeTruthy();
+  });
 
   it("clears only Add Service state without changing cluster provisioning", async () => {
     renderStep("addService");
