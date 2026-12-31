@@ -4914,7 +4914,18 @@ class TestAmbariServer(TestCase):
     ensure_jdbc_driver_is_installed_mock,
   ):
     java_exe_path_mock.return_value = "/usr/lib/java/bin/java"
-    run_os_command_mock.return_value = (0, '{"lzo_enabled":"false"}', None)
+    def report(cmd, env):
+      with open(env["AMBARI_SCHEMA_UPGRADE_RESULT"], "w") as receipt:
+        json.dump({
+          "schemaVersion": 1,
+          "operationId": env["AMBARI_SCHEMA_UPGRADE_OPERATION"],
+          "targetVersion": "3.1.0.0",
+          "databaseVersion": "3.1.0",
+          "output": {"lzo_enabled": "false"},
+        }, receipt)
+      return 0, 'diagnostic noise\n{"lzo_enabled":"true"}', ""
+
+    run_os_command_mock.side_effect = report
     get_conf_dir_mock.return_value = "/etc/conf"
     command = (
       "/usr/lib/java/bin/java -cp /etc/conf"
@@ -4924,16 +4935,7 @@ class TestAmbariServer(TestCase):
       + "path12"
       + os.pathsep
       + "/path/to/jdbc.jar "
-      "org.apache.ambari.server.upgrade.SchemaUpgradeHelper "
-      "> "
-      + os.sep
-      + "var"
-      + os.sep
-      + "log"
-      + os.sep
-      + "ambari-server"
-      + os.sep
-      + "ambari-server.out 2>&1"
+      "org.apache.ambari.server.upgrade.SchemaUpgradeHelper"
     )
     environ = {}
     generate_env_mock.return_value = environ
@@ -4945,14 +4947,45 @@ class TestAmbariServer(TestCase):
     get_YN_input_mock.return_value = True
     get_jdbc_mock.return_value = "/path/to/jdbc.jar"
 
-    run_schema_upgrade(None)
+    with patch("ambari_server.serverUpgrade.get_ambari_version", return_value="3.1.0.0"):
+      with patch("ambari_server.serverUpgrade.check_gpl_license_approved") as approve:
+        self.assertEqual(0, run_schema_upgrade(None))
+        approve.assert_called_once_with({"lzo_enabled": "false"})
 
     self.assertTrue(java_exe_path_mock.called)
     self.assertTrue(ensure_can_start_under_current_user_mock.called)
     self.assertTrue(generate_env_mock.called)
     self.assertTrue(read_ambari_user_mock.called)
     self.assertTrue(run_os_command_mock.called)
-    run_os_command_mock.assert_called_with(command, env=environ)
+    self.assertEqual(command, run_os_command_mock.call_args[0][0])
+    self.assertEqual({}, environ)
+
+  def test_schema_helper_rejects_invalid_receipts_and_preserves_errors(self):
+    from ambari_server import serverUpgrade
+    from ambari_commons.exceptions import FatalException
+
+    with tempfile.TemporaryDirectory() as root:
+      with patch.object(serverUpgrade.configDefaults, "SERVER_OUT_FILE", os.path.join(root, "out")):
+        for problem in ("missing", "foreign", "invalid", "old", "rc", "signal"):
+          def result(command, env):
+            if problem != "missing":
+              with open(env["AMBARI_SCHEMA_UPGRADE_RESULT"], "w") as stream:
+                json.dump({
+                  "schemaVersion": 1 if problem != "invalid" else True,
+                  "operationId": "other" if problem == "foreign" else env["AMBARI_SCHEMA_UPGRADE_OPERATION"],
+                  "targetVersion": "3.1.0",
+                  "databaseVersion": "3.0.0" if problem == "old" else "3.1.0",
+                  "output": {},
+                }, stream)
+            return {"rc": 1, "signal": -9}.get(problem, 0), "{}", "private details"
+
+          with self.subTest(problem=problem), patch.object(serverUpgrade, "run_os_command", side_effect=result):
+            with self.assertRaises(FatalException) as exc:
+              serverUpgrade._run_schema_helper("helper", {}, "3.1.0")
+            self.assertNotIn("private details", str(exc.exception))
+        self.assertEqual(6, len(os.listdir(root)))
+        for name in os.listdir(root):
+          self.assertEqual(0o600, os.stat(os.path.join(root, name)).st_mode & 0o777)
 
   @patch.object(OSCheck, "os_distribution", new=MagicMock(return_value=os_distro_value))
   @patch("os.path.isfile")
