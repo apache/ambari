@@ -241,6 +241,13 @@ class TestBigtop360Stack(unittest.TestCase):
   def test_tez_module_options_preserve_defaults_and_java8_compatibility(self):
     inherited = ET.parse(STACKS / "3.2.0/services/TEZ/configuration/tez-site.xml")
     defaults = {prop.findtext("name"): prop.findtext("value") for prop in inherited.findall("property")}
+    opened_packages = (
+      "java.lang", "java.net", "java.util", "java.util.concurrent",
+      "java.util.concurrent.atomic", "java.nio", "java.lang.reflect",
+    )
+    module_options = [
+      f"--add-opens=java.base/{package}=ALL-UNNAMED" for package in opened_packages
+    ]
     for version in ("3.3.0", "3.6.0"):
       with self.subTest(stack=version):
         stack = STACKS / version
@@ -257,8 +264,7 @@ class TestBigtop360Stack(unittest.TestCase):
         for role in ("am", "task"):
           key = f"tez.{role}.launch.cluster-default.cmd-opts"
           self.assertEqual(
-            defaults[key]
-            + " -XX:+IgnoreUnrecognizedVMOptions --add-opens=java.base/java.lang=ALL-UNNAMED",
+            " ".join([defaults[key], "-XX:+IgnoreUnrecognizedVMOptions", *module_options]),
             options.get(key),
           )
 
