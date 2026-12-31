@@ -232,7 +232,8 @@ class WebHDFSUtil:
       else "dfs.namenode.http-address"
     )
     address = namenode_ha_utils.get_property_for_active_namenode(
-      hdfs_site, nameservice, address_property, security_enabled, run_user
+      hdfs_site, nameservice, address_property, security_enabled, run_user,
+      environment=environment,
     )
     protocol = "https" if self.is_https_enabled else "http"
 
