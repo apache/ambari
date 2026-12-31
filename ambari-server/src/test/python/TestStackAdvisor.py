@@ -47,6 +47,74 @@ class TestStackAdvisorInitialization(TestCase):
         "stack_advisor", fp, stack_advisor_path, (".py", "rb", import_utils.PY_SOURCE)
       )
 
+  def _livy_advisor(self):
+    from ambari_commons import import_utils
+
+    path = os.path.abspath(
+      os.path.join(self.test_directory, "../../main/resources/stacks/stack_advisor.py")
+    )
+    with open(path, "rb") as fp:
+      implementation = import_utils.load_module(
+        "proxy_stack_advisor", fp, path, (".py", "rb", import_utils.PY_SOURCE)
+      )
+    return implementation.DefaultStackAdvisor()
+
+  def test_livy_proxy_hosts_require_an_assigned_livy_server(self):
+    advisor = self._livy_advisor()
+    hosts = {"items": [{"Hosts": {"host_name": h}} for h in ("spark", "livy")]}
+    for placement in ([], ["livy"]):
+      with self.subTest(placement=placement):
+        services = {
+          "services": [
+            {"StackServices": {"service_name": "SPARK"}, "components": []},
+            {"StackServices": {"service_name": "LIVY"}, "components": [
+              {"StackServiceComponents": {"component_name": "LIVY_SERVER", "hostnames": placement}}
+            ]},
+          ],
+          "configurations": {"livy-env": {"properties": {"livy_user": "sessions"}}},
+        }
+        users = advisor.getHadoopProxyUsers(services, hosts, {})
+        if placement:
+          self.assertEqual("livy", users["sessions"]["propertyHosts"])
+        else:
+          self.assertNotIn("sessions", users)
+
+  def test_livy_proxy_recommendations_preserve_partial_access_rules(self):
+    advisor = self._livy_advisor()
+    prefix = "hadoop.proxyuser.sessions."
+    hosts = {"items": [{"Hosts": {"host_name": "livy1"}}]}
+    for service in ("LIVY", "SPARK"):
+      for suffix, value in (
+        ("users", "approved"), ("hosts", "approved-host"),
+        ("groups", "approved-group"), ("groups", ""), (None, None),
+      ):
+        with self.subTest(service=service, suffix=suffix, value=value):
+          explicit = {prefix + suffix: value} if suffix else {}
+          services = {
+            "services": [{
+              "StackServices": {"service_name": service},
+              "components": [{"StackServiceComponents": {
+                "component_name": "LIVY_SERVER", "hostnames": ["livy1"],
+              }}],
+            }],
+            "configurations": {
+              "livy-env": {"properties": {"livy_user": "sessions"}},
+              "core-site": {"properties": dict(explicit)},
+            },
+          }
+          output = {}
+          advisor.recommendHadoopProxyUsers(output, services, hosts)
+          self.assertEqual(explicit, services["configurations"]["core-site"]["properties"])
+          actual = output["core-site"]["properties"]
+          if suffix:
+            self.assertEqual({}, actual)
+            services["configurations"]["core-site"]["properties"] = {}
+            output = {"core-site": {"properties": dict(explicit)}}
+            advisor.recommendHadoopProxyUsers(output, services, hosts)
+            self.assertEqual(explicit, output["core-site"]["properties"])
+          else:
+            self.assertEqual({prefix + "hosts": "livy1", prefix + "groups": "*"}, actual)
+
   def test_stackAdvisorLoadedForNotHDPStack(self):
     path_template = os.path.join(
       self.test_directory, "../resources/stacks/{0}/{1}/services/stack_advisor.py"

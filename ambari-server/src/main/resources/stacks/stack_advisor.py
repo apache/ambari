@@ -3330,6 +3330,16 @@ class DefaultStackAdvisor(StackAdvisor):
     HOSTS_PROPERTY = "propertyHosts"
     GROUPS_PROPERTY = "propertyGroups"
 
+    def livy_proxy(service):
+      return (
+        "livy-env",
+        "livy_user",
+        {HOSTS_PROPERTY: ["LIVY_SERVER"], GROUPS_PROPERTY: ALL_WILDCARD},
+        lambda services, hosts: bool(
+          self.getHostsWithComponent(service, "LIVY_SERVER", services, hosts)
+        ),
+      )
+
     return {
       "HDFS": [
         (
@@ -3378,13 +3388,9 @@ class DefaultStackAdvisor(StackAdvisor):
           {HOSTS_PROPERTY: ALL_WILDCARD, GROUPS_PROPERTY: ALL_WILDCARD},
         )
       ],
-      "SPARK": [
-        (
-          "livy-env",
-          "livy_user",
-          {HOSTS_PROPERTY: ALL_WILDCARD, GROUPS_PROPERTY: ALL_WILDCARD},
-        )
-      ],
+      # A Spark installation does not imply that any host may proxy Livy.
+      "SPARK": [livy_proxy("SPARK")],
+      "LIVY": [livy_proxy("LIVY")],
       "SPARK2": [
         (
           "livy2-env",
@@ -3418,6 +3424,24 @@ class DefaultStackAdvisor(StackAdvisor):
           None,
         )
         if user:
+          # A partial Livy policy is intentional. In particular, adding a
+          # wildcard group to an explicit users list widens impersonation.
+          if userNameConfig == "livy-env" and any(
+            f"hadoop.proxyuser.{user}.{suffix}" in source.get("core-site", {}).get("properties", {})
+            for source in (services.get("configurations", {}), configurations)
+            for suffix in ("users", "hosts", "groups")
+          ):
+            continue
+          # HiveServer2 and WebHCat can run as the same account on different
+          # hosts. Combine explicit selectors, not the resulting permissions.
+          if user in usersComponents:
+            previous = usersComponents[user][2].get("propertyHosts")
+            current = hostSelectorMap.get("propertyHosts")
+            if isinstance(previous, (list, tuple)) and isinstance(current, (list, tuple)):
+              hostSelectorMap = {
+                **hostSelectorMap,
+                "propertyHosts": [*previous, *current],
+              }
           usersComponents[user] = (userNameConfig, userNameProperty, hostSelectorMap)
 
       for user, (
@@ -3509,7 +3533,7 @@ class DefaultStackAdvisor(StackAdvisor):
       userOldValue = self.getOldValue(
         services, user_properties["config"], user_properties["propertyName"]
       )
-      if userOldValue is not None and userOldValue != user_name:
+      if userOldValue is not None and userOldValue not in users:
         putCoreSitePropertyAttribute(
           f"hadoop.proxyuser.{userOldValue}.hosts", "delete", "true"
         )
