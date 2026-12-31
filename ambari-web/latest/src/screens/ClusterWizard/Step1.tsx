@@ -70,7 +70,7 @@ import { getStepData } from "../../Utils/Utility";
 import wizardSteps from "./wizardSteps";
 import { ContextWrapper } from ".";
 import { AppContext } from "../../store/context";
-import { isJdkCompatible, sortVersionDefinitions } from "./versionSelection";
+import { isJdkCompatible, registeredRepository, sortVersionDefinitions } from "./versionSelection";
 import { copyRepositoryCredentials } from "../../Utils/repositoryCredentials";
 import { clearResolvedReentryMarkers } from "../../Utils/scopedWorkflow";
 import useMpackDeployment from "../../hooks/useMpackDeployment";
@@ -88,6 +88,7 @@ enum OSOperations {
 export default function Step1({ wizardName = "clusterCreation" }) {
   const mpackSelection = useMpackDeployment();
   const [versionDefinitions, setVersionDefinitions] = useState<Item[]>([]);
+  const [catalog, setCatalog] = useState<Item[]>([]);
   const [selectedVersion, setSelectedVersion] = useState<any>({});
   const [networkLost, setNetworkLost] = useState<boolean>(false);
   const [showRegistrationModal, setShowRegistrationModal] =
@@ -217,6 +218,7 @@ export default function Step1({ wizardName = "clusterCreation" }) {
         if (!sortedItems.length) {
           throw new Error(`No installable version definition is available for ${stackName}.`);
         }
+        setCatalog(definitions.items);
         setVersionDefinitions(sortedItems);
         setNetworkIssues(sortedItems);
 
@@ -354,8 +356,14 @@ export default function Step1({ wizardName = "clusterCreation" }) {
         return;
       }
       
-      const versionOperatingSystems =
-        await VersionsApi.getVersionOperatingSystems(
+      // Stack templates lack registered APT distribution/component coordinates.
+      const registered = selectedVersion.id === selectedStack.id
+        ? registeredRepository(catalog, selectedVersion) : undefined;
+      const versionOperatingSystems = registered?.operating_systems?.length
+        && registered.operating_systems.every((os: any) =>
+          os.OperatingSystems?.ambari_managed_repositories === true && os.repositories?.length)
+        ? registered
+        : await VersionsApi.getVersionOperatingSystems(
           selectedStack.stack_name,
           selectedStack.stack_version
         );
