@@ -23,6 +23,35 @@ export RANGER_KMS_LOG_DIR={{kms_log_dir}}
 export RANGER_KMS_PID_DIR_PATH={{ranger_kms_pid_dir}}
 export KMS_USER={{kms_user}}
 ranger_kms_max_heap_size={{ranger_kms_max_heap_size}}
+# Jersey in the parent loader needs JAXB when handling SPNEGO OPTIONS.
+# Some packages link the jars into ews/lib; others ship them only in the WAR.
+configure_kms_jaxb() {
+  local parent="{{kms_home}}/ews/lib" web="{{kms_home}}/ews/webapp/WEB-INF/lib"
+{% raw %}
+  case "${JAVA_OPTS:-}" in
+    *-Djavax.xml.bind.JAXBContextFactory=*|*-Djavax.xml.bind.context.factory=*) return 0 ;;
+  esac
+  local api=("$web"/jaxb-api-2.3.*.jar) impl=("$web"/jaxb-impl-2.3.*.jar)
+  [[ ${#api[@]} == 1 && ${#impl[@]} == 1 && -f "$api" && -f "$impl" ]] || return 0
+  if [[ ! "$api" -ef "$parent/${api##*/}" || ! "$impl" -ef "$parent/${impl##*/}" ]]; then
+    local jersey=("$parent"/jersey-bundle-1.*.jar) activation=("$web"/activation-1.*.jar)
+    [[ ${#jersey[@]} == 1 && -f "$jersey" && ${#activation[@]} == 1 && -f "$activation" ]] || return 0
+    if compgen -G "$parent/jaxb-*.jar" >/dev/null; then
+      return 0
+    fi
+    local jar
+    for jar in "$api" "$impl" "$activation"; do
+      case ":${CLASSPATH:-}:" in
+        *":$jar:"*) ;;
+        *) export CLASSPATH="${CLASSPATH:+$CLASSPATH:}$jar" ;;
+      esac
+    done
+  fi
+  export JAVA_OPTS="${JAVA_OPTS:-} -Djavax.xml.bind.JAXBContextFactory=com.sun.xml.bind.v2.ContextFactory"
+{% endraw %}
+}
+configure_kms_jaxb
+unset -f configure_kms_jaxb
 {% if security_enabled %}
 export JAVA_OPTS=" ${JAVA_OPTS} -Dzookeeper.sasl.client.username={{zookeeper_principal_primary}} "
 {% endif %}
