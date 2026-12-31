@@ -1,0 +1,178 @@
+{
+  "VICTORIAMETRICS": {
+    "VICTORIAMETRICS_SERVER": [
+      {
+        "name": "victoriametrics_server_health",
+        "label": "VictoriaMetrics Server Health",
+        "description": "Checks the VictoriaMetrics Server HTTP health endpoint on each assigned host.",
+        "interval": 1,
+        "scope": "ANY",
+        "enabled": true,
+        "source": {
+          "type": "WEB",
+          "uri": {
+            "http": "http://0.0.0.0:{{victoriametrics/server_http_port}}/health",
+            "connection_timeout": 5,
+            "read_timeout": 5
+          },
+          "reporting": {
+            "ok": {
+              "text": "HTTP {0} response in {2:.3f}s"
+            },
+            "warning": {
+              "text": "HTTP {0} response from {1} in {2:.3f}s ({3})"
+            },
+            "critical": {
+              "text": "Connection failed to {1} ({3})"
+            }
+          }
+        }
+      }
+    ],
+    "VMSTORAGE": [
+      {
+        "name": "victoriametrics_vmstorage_health",
+        "label": "VMStorage Health",
+        "description": "Checks the VMStorage HTTP health endpoint on each assigned host.",
+        "interval": 1,
+        "scope": "ANY",
+        "enabled": true,
+        "source": {
+          "type": "WEB",
+          "uri": {
+            "http": "http://0.0.0.0:{{victoriametrics/vmstorage_http_port}}/health",
+            "connection_timeout": 5,
+            "read_timeout": 5
+          },
+          "reporting": {
+            "ok": {
+              "text": "HTTP {0} response in {2:.3f}s"
+            },
+            "warning": {
+              "text": "HTTP {0} response from {1} in {2:.3f}s ({3})"
+            },
+            "critical": {
+              "text": "Connection failed to {1} ({3})"
+            }
+          }
+        }
+      }
+    ],
+    "VMINSERT": [
+      {
+        "name": "victoriametrics_vminsert_health",
+        "label": "VMInsert Health",
+        "description": "Checks the VMInsert HTTP health endpoint on each assigned host.",
+        "interval": 1,
+        "scope": "ANY",
+        "enabled": true,
+        "source": {
+          "type": "WEB",
+          "uri": {
+            "http": "http://0.0.0.0:{{victoriametrics/vminsert_http_port}}/health",
+            "connection_timeout": 5,
+            "read_timeout": 5
+          },
+          "reporting": {
+            "ok": {
+              "text": "HTTP {0} response in {2:.3f}s"
+            },
+            "warning": {
+              "text": "HTTP {0} response from {1} in {2:.3f}s ({3})"
+            },
+            "critical": {
+              "text": "Connection failed to {1} ({3})"
+            }
+          }
+        }
+      }
+    ],
+    "VMSELECT": [
+      {
+        "name": "victoriametrics_vmselect_health",
+        "label": "VMSelect Health",
+        "description": "Checks the VMSelect HTTP health endpoint on each assigned host.",
+        "interval": 1,
+        "scope": "ANY",
+        "enabled": true,
+        "source": {
+          "type": "WEB",
+          "uri": {
+            "http": "http://0.0.0.0:{{victoriametrics/vmselect_http_port}}/health",
+            "connection_timeout": 5,
+            "read_timeout": 5
+          },
+          "reporting": {
+            "ok": {
+              "text": "HTTP {0} response in {2:.3f}s"
+            },
+            "warning": {
+              "text": "HTTP {0} response from {1} in {2:.3f}s ({3})"
+            },
+            "critical": {
+              "text": "Connection failed to {1} ({3})"
+            }
+          }
+        }
+      }
+    ],
+    "VMAGENT": [
+      {
+        "name": "victoriametrics_vmagent_health",
+        "label": "VMAgent Health",
+        "description": "Checks the VMAgent HTTP health endpoint on each assigned host.",
+        "interval": 1,
+        "scope": "ANY",
+        "enabled": true,
+        "source": {
+          "type": "WEB",
+          "uri": {
+            "http": "http://0.0.0.0:{{victoriametrics-scrape/vmagent_http_port}}/health",
+            "connection_timeout": 5,
+            "read_timeout": 5
+          },
+          "reporting": {
+            "ok": {
+              "text": "HTTP {0} response in {2:.3f}s"
+            },
+            "warning": {
+              "text": "HTTP {0} response from {1} in {2:.3f}s ({3})"
+            },
+            "critical": {
+              "text": "Connection failed to {1} ({3})"
+            }
+          }
+        }
+      }
+    ],
+    "VMAUTH": [
+      {
+        "name": "victoriametrics_vmauth_health",
+        "label": "VMAuth Health",
+        "description": "Checks the VMAuth HTTP health endpoint on each assigned host.",
+        "interval": 1,
+        "scope": "ANY",
+        "enabled": true,
+        "source": {
+          "type": "WEB",
+          "uri": {
+            "http": "http://0.0.0.0:{{victoriametrics-auth/vmauth_http_port}}/health",
+            "connection_timeout": 5,
+            "read_timeout": 5
+          },
+          "reporting": {
+            "ok": {
+              "text": "HTTP {0} response in {2:.3f}s"
+            },
+            "warning": {
+              "text": "HTTP {0} response from {1} in {2:.3f}s ({3})"
+            },
+            "critical": {
+              "text": "Connection failed to {1} ({3})"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

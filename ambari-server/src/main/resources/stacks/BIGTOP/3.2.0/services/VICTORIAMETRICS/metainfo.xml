@@ -23,13 +23,14 @@
       <displayName>VictoriaMetrics</displayName>
       <comment>VictoriaMetrics is an open source time series database with single-node and distributed deployment modes.</comment>
       <version>1.150.0</version>
+      <!-- ambari-metrics is independent of the BIGTOP repository and stack-select. -->
       <components>
         <component>
           <name>VICTORIAMETRICS_SERVER</name>
           <displayName>VictoriaMetrics Server</displayName>
           <category>MASTER</category>
           <cardinality>0-1</cardinality>
-          <versionAdvertised>true</versionAdvertised>
+          <versionAdvertised>false</versionAdvertised>
           <commandScript>
             <script>scripts/victoriametrics.py</script>
             <scriptType>PYTHON</scriptType>
@@ -46,7 +47,7 @@
           <displayName>VictoriaMetrics Storage</displayName>
           <category>SLAVE</category>
           <cardinality>0+</cardinality>
-          <versionAdvertised>true</versionAdvertised>
+          <versionAdvertised>false</versionAdvertised>
           <commandScript>
             <script>scripts/victoriametrics.py</script>
             <scriptType>PYTHON</scriptType>
@@ -63,7 +64,7 @@
           <displayName>VictoriaMetrics Insert</displayName>
           <category>MASTER</category>
           <cardinality>0+</cardinality>
-          <versionAdvertised>true</versionAdvertised>
+          <versionAdvertised>false</versionAdvertised>
           <commandScript>
             <script>scripts/victoriametrics.py</script>
             <scriptType>PYTHON</scriptType>
@@ -79,7 +80,7 @@
           <displayName>VictoriaMetrics Select</displayName>
           <category>MASTER</category>
           <cardinality>0+</cardinality>
-          <versionAdvertised>true</versionAdvertised>
+          <versionAdvertised>false</versionAdvertised>
           <commandScript>
             <script>scripts/victoriametrics.py</script>
             <scriptType>PYTHON</scriptType>
@@ -96,7 +97,7 @@
           <displayName>VictoriaMetrics Agent</displayName>
           <category>SLAVE</category>
           <cardinality>0+</cardinality>
-          <versionAdvertised>true</versionAdvertised>
+          <versionAdvertised>false</versionAdvertised>
           <commandScript>
             <script>scripts/victoriametrics.py</script>
             <scriptType>PYTHON</scriptType>
@@ -114,7 +115,7 @@
           <displayName>VictoriaMetrics Auth</displayName>
           <category>MASTER</category>
           <cardinality>0+</cardinality>
-          <versionAdvertised>true</versionAdvertised>
+          <versionAdvertised>false</versionAdvertised>
           <commandScript>
             <script>scripts/victoriametrics.py</script>
             <scriptType>PYTHON</scriptType>
