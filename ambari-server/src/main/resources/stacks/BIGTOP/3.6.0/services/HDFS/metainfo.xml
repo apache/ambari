@@ -21,6 +21,33 @@
     <service>
       <name>HDFS</name>
       <version>3.4.3-1</version>
+      <osSpecifics>
+        <osSpecific>
+          <osFamily>redhat8,redhat9,openeuler22</osFamily>
+          <packages>
+            <package><name>hadoop_${stack_version}</name></package>
+            <package><name>hadoop_${stack_version}-client</name></package>
+            <package><name>snappy</name></package>
+            <package><name>hadoop_${stack_version}-libhdfs</name></package>
+            <package>
+              <name>ranger_${stack_version}-hdfs-plugin</name>
+              <condition>should_install_ranger_hdfs_plugin</condition>
+            </package>
+          </packages>
+        </osSpecific>
+        <osSpecific>
+          <osFamily>ubuntu22,ubuntu24</osFamily>
+          <packages>
+            <package><name>hadoop-${stack_version}</name></package>
+            <package><name>hadoop-${stack_version}-client</name></package>
+            <package><name>libhdfs0-${stack_version}</name></package>
+            <package>
+              <name>ranger-${stack_version}-hdfs-plugin</name>
+              <condition>should_install_ranger_hdfs_plugin</condition>
+            </package>
+          </packages>
+        </osSpecific>
+      </osSpecifics>
     </service>
   </services>
 </metainfo>

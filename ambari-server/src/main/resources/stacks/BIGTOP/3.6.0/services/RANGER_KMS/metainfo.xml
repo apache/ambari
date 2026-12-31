@@ -21,6 +21,20 @@
     <service>
       <name>RANGER_KMS</name>
       <version>2.8.0-1</version>
+      <osSpecifics>
+        <osSpecific>
+          <osFamily>redhat8,redhat9,openeuler22</osFamily>
+          <packages>
+            <package><name>ranger_${stack_version}-kms</name></package>
+          </packages>
+        </osSpecific>
+        <osSpecific>
+          <osFamily>ubuntu22,ubuntu24</osFamily>
+          <packages>
+            <package><name>ranger-${stack_version}-kms</name></package>
+          </packages>
+        </osSpecific>
+      </osSpecifics>
     </service>
   </services>
 </metainfo>

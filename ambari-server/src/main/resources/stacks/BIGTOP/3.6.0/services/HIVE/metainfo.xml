@@ -21,6 +21,42 @@
     <service>
       <name>HIVE</name>
       <version>4.0.1-1</version>
+      <osSpecifics>
+        <osSpecific>
+          <osFamily>redhat8,redhat9,openeuler22</osFamily>
+          <packages>
+            <package><name>hive_${stack_version}</name></package>
+            <package><name>hive_${stack_version}-hcatalog</name></package>
+            <package><name>hive_${stack_version}-webhcat</name></package>
+            <package>
+              <name>mariadb-server</name>
+              <skipUpgrade>true</skipUpgrade>
+              <condition>should_install_mysql</condition>
+            </package>
+            <package>
+              <name>ranger_${stack_version}-hive-plugin</name>
+              <condition>should_install_ranger_hive_plugin</condition>
+            </package>
+          </packages>
+        </osSpecific>
+        <osSpecific>
+          <osFamily>ubuntu22,ubuntu24</osFamily>
+          <packages>
+            <package><name>hive-${stack_version}</name></package>
+            <package><name>hive-${stack_version}-hcatalog</name></package>
+            <package><name>hive-${stack_version}-webhcat</name></package>
+            <package>
+              <name>mariadb-server</name>
+              <skipUpgrade>true</skipUpgrade>
+              <condition>should_install_mysql</condition>
+            </package>
+            <package>
+              <name>ranger-${stack_version}-hive-plugin</name>
+              <condition>should_install_ranger_hive_plugin</condition>
+            </package>
+          </packages>
+        </osSpecific>
+      </osSpecifics>
     </service>
   </services>
 </metainfo>

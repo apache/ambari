@@ -36,7 +36,7 @@
           </packages>
         </osSpecific>
         <osSpecific>
-          <osFamily>ubuntu22</osFamily>
+          <osFamily>ubuntu22,ubuntu24</osFamily>
           <packages>
             <package><name>hadoop-${stack_version}-yarn</name></package>
             <package><name>hadoop-${stack_version}-mapreduce</name></package>
@@ -54,6 +54,20 @@
       <name>MAPREDUCE2</name>
       <version>3.4.3-1</version>
       <configuration-dir>configuration-mapred</configuration-dir>
+      <osSpecifics>
+        <osSpecific>
+          <osFamily>redhat8,redhat9,openeuler22</osFamily>
+          <packages>
+            <package><name>hadoop_${stack_version}-mapreduce</name></package>
+          </packages>
+        </osSpecific>
+        <osSpecific>
+          <osFamily>ubuntu22,ubuntu24</osFamily>
+          <packages>
+            <package><name>hadoop-${stack_version}-mapreduce</name></package>
+          </packages>
+        </osSpecific>
+      </osSpecifics>
     </service>
   </services>
 </metainfo>

@@ -30,4 +30,13 @@
       <reponame>jammy</reponame>
     </repo>
   </os>
+  <os family="ubuntu24">
+    <repo>
+      <baseurl>https://repo.invalid/bigtop/</baseurl>
+      <repoid>BIGTOP-3.6.0</repoid>
+      <reponame>noble</reponame>
+      <distribution>noble</distribution>
+      <components>main</components>
+    </repo>
+  </os>
 </reposinfo>

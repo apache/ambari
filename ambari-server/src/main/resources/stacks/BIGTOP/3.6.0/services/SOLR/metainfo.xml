@@ -21,6 +21,22 @@
     <service>
       <name>SOLR</name>
       <version>8.11.4-1</version>
+      <osSpecifics>
+        <osSpecific>
+          <osFamily>redhat8,redhat9,openeuler22</osFamily>
+          <packages>
+            <package><name>solr_${stack_version}</name></package>
+            <package><name>curl</name></package>
+          </packages>
+        </osSpecific>
+        <osSpecific>
+          <osFamily>ubuntu22,ubuntu24</osFamily>
+          <packages>
+            <package><name>solr-${stack_version}</name></package>
+            <package><name>curl</name></package>
+          </packages>
+        </osSpecific>
+      </osSpecifics>
     </service>
   </services>
 </metainfo>

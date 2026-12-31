@@ -64,7 +64,7 @@
           </packages>
         </osSpecific>
         <osSpecific>
-          <osFamily>ubuntu22</osFamily>
+          <osFamily>ubuntu22,ubuntu24</osFamily>
           <packages>
             <package>
               <name>ranger-${stack_version}-admin</name>
