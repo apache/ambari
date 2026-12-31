@@ -45,6 +45,7 @@ import org.apache.ambari.server.state.stack.ExtensionMetainfoXml;
 import org.apache.ambari.server.state.stack.RepositoryXml;
 import org.apache.ambari.server.state.stack.ServiceMetainfoXml;
 import org.apache.ambari.server.state.stack.StackMetainfoXml;
+import org.glassfish.jaxb.runtime.v2.JAXBContextFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xml.sax.SAXException;
@@ -132,11 +133,17 @@ public class ModuleFileUnmarshaller {
     }
   }
 
+  // The upgrade helper does not source ambari-env.sh. Use the server's XML
+  // provider directly without changing provider selection for persistence.
+  private static JAXBContext stackContext(Class<?>... types) throws JAXBException {
+    return new JAXBContextFactory().createContext(types, Map.of());
+  }
+
   // statically register the JAXB contexts
   static {
     try {
       // three classes define the top-level element "metainfo", so we need 3 contexts for them
-      JAXBContext ctx = JAXBContext.newInstance(StackMetainfoXml.class, RepositoryXml.class,
+      JAXBContext ctx = stackContext(StackMetainfoXml.class, RepositoryXml.class,
           ConfigurationXml.class, UpgradePack.class, ConfigUpgradePack.class);
 
       jaxbContexts.put(StackMetainfoXml.class, ctx);
@@ -144,8 +151,8 @@ public class ModuleFileUnmarshaller {
       jaxbContexts.put(ConfigurationXml.class, ctx);
       jaxbContexts.put(UpgradePack.class, ctx);
       jaxbContexts.put(ConfigUpgradePack.class, ctx);
-      jaxbContexts.put(ServiceMetainfoXml.class, JAXBContext.newInstance(ServiceMetainfoXml.class));
-      jaxbContexts.put(ExtensionMetainfoXml.class, JAXBContext.newInstance(ExtensionMetainfoXml.class));
+      jaxbContexts.put(ServiceMetainfoXml.class, stackContext(ServiceMetainfoXml.class));
+      jaxbContexts.put(ExtensionMetainfoXml.class, stackContext(ExtensionMetainfoXml.class));
     } catch (JAXBException e) {
       throw new RuntimeException (e);
     }

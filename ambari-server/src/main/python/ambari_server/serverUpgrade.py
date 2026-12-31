@@ -27,7 +27,8 @@ import urllib.request, urllib.error, urllib.parse
 import re
 import glob
 import logging
-import json
+import tempfile
+import uuid
 
 from ambari_commons.exceptions import FatalException
 from ambari_commons.logging_utils import (
@@ -129,9 +130,6 @@ STACK_NAME_VER_SEP = "-"
 SCHEMA_UPGRADE_HELPER_CMD = (
   "{0} -cp {1} "
   + "org.apache.ambari.server.upgrade.SchemaUpgradeHelper"
-  + " > "
-  + configDefaults.SERVER_OUT_FILE
-  + " 2>&1"
 )
 
 SCHEMA_UPGRADE_HELPER_CMD_DEBUG = (
@@ -141,9 +139,6 @@ SCHEMA_UPGRADE_HELPER_CMD_DEBUG = (
   "server=y,suspend={2} "
   "-cp {1} "
   + "org.apache.ambari.server.upgrade.SchemaUpgradeHelper"
-  + " > "
-  + configDefaults.SERVER_OUT_FILE
-  + " 2>&1"
 )
 
 SCHEMA_UPGRADE_DEBUG = False
@@ -256,27 +251,54 @@ def run_schema_upgrade(args):
   current_user = ensure_can_start_under_current_user(ambari_user)
   environ = generate_env(args, ambari_user, current_user)
 
-  (retcode, stdout, stderr) = run_os_command(command, env=environ)
-  upgrade_response = json.loads(stdout)
+  expected = get_ambari_version(get_ambari_properties())
+  result = _run_schema_helper(command, environ, expected)
+  check_gpl_license_approved(result)
+  print_info_msg("Schema upgrade completed", True)
+  return 0
 
-  check_gpl_license_approved(upgrade_response)
 
-  print_info_msg(
-    f"Return code from schema upgrade command, retcode = {str(retcode)}", True
-  )
-  if stdout:
-    print_info_msg("Console output from schema upgrade command:", True)
-    print_info_msg(stdout, True)
-    print()
-  if retcode > 0:
-    print_error_msg("Error executing schema upgrade, please check the server logs.")
-    if stderr:
-      print_error_msg("Error output from schema upgrade command:")
-      print_error_msg(stderr)
-      print()
-  else:
-    print_info_msg("Schema upgrade completed", True)
-  return retcode
+def _run_schema_helper(command, environ, target):
+  if not isinstance(target, str) or not re.fullmatch(r"\d+\.\d+\.\d+(?:[.-][\w.-]+)?", target):
+    raise FatalException(11, "Cannot determine target Ambari version before schema upgrade.")
+  with tempfile.TemporaryDirectory(prefix="ambari-schema-") as directory:
+    result_path = os.path.join(directory, "result.json")
+    operation = uuid.uuid4().hex
+    env = dict(environ, AMBARI_SCHEMA_UPGRADE_RESULT=result_path,
+               AMBARI_SCHEMA_UPGRADE_OPERATION=operation)
+    retcode, stdout, stderr = run_os_command(command, env=env)
+    problem = f"Schema upgrade helper exited with status {retcode}"
+    if retcode == 0:
+      try:
+        with open(result_path, encoding="utf-8") as result_file:
+          result = json.load(result_file)
+        if (
+          isinstance(result, dict)
+          and type(result.get("schemaVersion")) is int
+          and result["schemaVersion"] == 1
+          and result.get("operationId") == operation
+          and result.get("targetVersion") == target
+          and isinstance(result.get("databaseVersion"), str)
+          and re.fullmatch(r"\d+\.\d+\.\d+(?:[.-][\w.-]+)?", result["databaseVersion"])
+          and result["databaseVersion"].split(".")[:3] == target.split(".")[:3]
+          and isinstance(result.get("output"), dict)
+          and all(isinstance(v, str) for v in result["output"].values())
+        ):
+          return result["output"]
+      except (ValueError, OSError, RecursionError):
+        pass
+      problem = "Missing or invalid result from the schema upgrade helper"
+    try:
+      fd, filename = tempfile.mkstemp(
+        prefix="ambari-schema-", suffix=".log",
+        dir=os.path.dirname(configDefaults.SERVER_OUT_FILE),
+      )
+      with os.fdopen(fd, "w", encoding="utf-8") as log:
+        log.write((stderr or "") + "\n" + (stdout or ""))
+      problem += f"; inspect {filename}"
+    except OSError:
+      problem += "; could not save the private diagnostic log"
+    raise FatalException(11, problem)
 
 
 def check_gpl_license_approved(upgrade_response):

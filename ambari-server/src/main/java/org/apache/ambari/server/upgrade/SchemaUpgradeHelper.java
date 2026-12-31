@@ -17,6 +17,10 @@
  */
 package org.apache.ambari.server.upgrade;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -301,6 +305,11 @@ public class SchemaUpgradeHelper {
 
   public void outputUpgradeJsonOutput(List<UpgradeCatalog> upgradeCatalogs)
       throws AmbariException {
+    System.out.println(gson.toJson(collectUpgradeOutput(upgradeCatalogs)));
+  }
+
+  private Map<String, String> collectUpgradeOutput(List<UpgradeCatalog> upgradeCatalogs)
+      throws AmbariException {
     LOG.info("Combining upgrade json output.");
     Map<String,String> combinedUpgradeJsonOutput = new HashMap<>();
 
@@ -315,8 +324,18 @@ public class SchemaUpgradeHelper {
         }
       }
     }
-    String content = gson.toJson(combinedUpgradeJsonOutput);
-    System.out.println(content);
+    return combinedUpgradeJsonOutput;
+  }
+
+  static void writeResult(Path destination, String operation, String target, String database,
+                          Map<String, String> output) throws IOException {
+    if (operation == null || !operation.matches("[0-9a-f]{32}") || database == null ||
+        target == null || VersionUtils.compareVersions(database, target, 3) != 0) {
+      throw new IOException("Schema upgrade result does not match this operation or target");
+    }
+    Files.writeString(destination, gson.toJson(Map.of(
+        "schemaVersion", 1, "operationId", operation, "targetVersion", target,
+        "databaseVersion", database, "output", output)), StandardOpenOption.CREATE_NEW);
   }
 
   public void resetUIState() throws AmbariException {
@@ -506,13 +525,20 @@ public class SchemaUpgradeHelper {
       schemaUpgradeHelper.executeDMLUpdates(upgradeCatalogs, ambariUpgradeConfigUpdatesFileName);
 
       schemaUpgradeHelper.executeOnPostUpgrade(upgradeCatalogs);
-      schemaUpgradeHelper.outputUpgradeJsonOutput(upgradeCatalogs);
-
+      Map<String, String> output = schemaUpgradeHelper.collectUpgradeOutput(upgradeCatalogs);
       schemaUpgradeHelper.executePostUpgradeMaintenance(upgradeCatalogs);
-
-      LOG.info("Upgrade successful.");
-
+      String observedVersion = schemaUpgradeHelper.readSourceVersion();
       schemaUpgradeHelper.stopPersistenceService();
+      // Library loggers may write to stdout. The server CLI uses an isolated
+      // result file; retain the original output contract for standalone callers.
+      String destination = System.getenv("AMBARI_SCHEMA_UPGRADE_RESULT");
+      if (destination == null) {
+        System.out.println(gson.toJson(output));
+      } else {
+        writeResult(Path.of(destination), System.getenv("AMBARI_SCHEMA_UPGRADE_OPERATION"),
+            targetVersion, observedVersion, output);
+      }
+      LOG.info("Upgrade successful.");
 
       // Signal all threads that we are ready to exit...
       System.exit(0);
