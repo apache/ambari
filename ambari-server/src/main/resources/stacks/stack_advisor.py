@@ -2253,8 +2253,57 @@ class DefaultStackAdvisor(StackAdvisor):
         serviceAdvisor.getServiceConfigurationRecommendationsForKerberos(
           configurations, clusterSummary, services, hosts
         )
+      if stackName == "BIGTOP":
+        self._exclude_general_proxy_defaults(configurations, services)
 
     return recommendations
+
+  @staticmethod
+  def _exclude_general_proxy_defaults(recommendations, services):
+    """A security transition is not a new installation of HDFS, ATS or KMS."""
+    current = services.get("configurations", {})
+
+    def properties(site):
+      return current.get(site, {}).get("properties", {})
+
+    def exclude(site, prefix, user, suffixes, wildcard_only=False):
+      if not isinstance(user, str) or not user.strip() or "*" in user:
+        return
+      proposed = recommendations.get(site, {})
+      for suffix in suffixes:
+        name = f"{prefix}.{user}.{suffix}"
+        # Remove only the fallback recommendation, never a persisted value.
+        # The current value may have been tightened since Kerberos was enabled.
+        suggested = proposed.get("properties", {})
+        if not wildcard_only or suggested.get(name) == "*":
+          suggested.pop(name, None)
+        if name in properties(site):
+          attributes = proposed.get("property_attributes", {}).get(name, {})
+          attributes.pop("delete", None)
+
+    security = properties("cluster-env").get("security_enabled")
+    if not isinstance(security, str) or security.lower() not in ("true", "false"):
+      return
+    proxy = "hadoop.proxyuser"
+    hosts_groups = ("hosts", "groups")
+    exclude("core-site", proxy, properties("hadoop-env").get("hdfs_user"), hosts_groups)
+    exclude("core-site", proxy, properties("kms-env").get("kms_user"), ("groups",))
+    local_user = services.get("ambari-server-properties", {}).get("ambari-server.user")
+    exclude("core-site", proxy, local_user, hosts_groups)
+    exclude(
+      "yarn-site", "yarn.timeline-service.http-authentication.proxyuser",
+      local_user, hosts_groups
+    )
+    # An authentication change is not permission to impersonate arbitrary
+    # KMS users. Keep scoped rules, including grants made before the switch.
+    if "kms-site" in current:
+      kms = "hadoop.kms.proxyuser"
+      exclude("kms-site", kms, properties("yarn-env").get("yarn_user"),
+              ("hosts", "users", "groups"), wildcard_only=True)
+      principal = properties("cluster-env").get("ambari_principal_name")
+      secure_user = principal.partition("@")[0] if isinstance(principal, str) else None
+      for user in (local_user, secure_user):
+        exclude("kms-site", kms, user, ("hosts", "users"), wildcard_only=True)
 
   def getServiceConfigurationRecommender(self, service):
     return self.getServiceConfigurationRecommenderDict().get(service, None)
