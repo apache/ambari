@@ -17,9 +17,22 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { compareVersions, isJdkCompatible, sortVersionDefinitions } from "./versionSelection";
+import { compareVersions, isJdkCompatible, registeredRepository, sortVersionDefinitions } from "./versionSelection";
 
 describe("cluster version selection", () => {
+  it("uses the unique registered OS metadata and never guesses between conflicting definitions", () => {
+    const template = { id: "BIGTOP-3.6.0", stack_name: "BIGTOP", stack_version: "3.6.0", repository_version: "3.6.0" };
+    const active = {
+      VersionDefinition: { ...template, id: "1" },
+      operating_systems: [{ distribution: "jammy", components: "main" }],
+    };
+    const other = { ...active, VersionDefinition: { ...template, id: "2", stack_name: "OTHER" } };
+    expect(registeredRepository([other, active], template)).toEqual(active);
+    expect(registeredRepository([other], template)).toBeUndefined();
+    expect(registeredRepository([active, active], template)).toBeUndefined();
+    expect(registeredRepository([active], { ...template, repository_version: "3.6.0-2" })).toBeUndefined();
+  });
+
   it("sorts registered definitions by numeric version segments without parsing IDs", () => {
     const definitions = [
       { VersionDefinition: { id: 51, repository_version: "3.9.0-1" } },
