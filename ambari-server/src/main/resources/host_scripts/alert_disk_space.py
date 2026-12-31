@@ -19,11 +19,11 @@ limitations under the License.
 """
 
 import collections
+import json
 import os
 import platform
 from ambari_commons.os_family_impl import OsFamilyFuncImpl, OsFamilyImpl
 from ambari_commons import OSConst
-from resource_management.libraries.functions import stack_tools
 
 DiskInfo = collections.namedtuple("DiskInfo", "total used free path")
 
@@ -52,9 +52,7 @@ def get_tokens():
 @OsFamilyFuncImpl(os_family=OsFamilyImpl.DEFAULT)
 def execute(configurations={}, parameters={}, host_name=None):
   """
-  Performs advanced disk checks under Linux. This will first attempt to
-  check the HDP installation directories if they exist. If they do not exist,
-  it will default to checking /
+  Check the partition containing the configured stack installation.
 
   Returns a tuple containing the result code and a pre-formatted result label
 
@@ -67,19 +65,25 @@ def execute(configurations={}, parameters={}, host_name=None):
   if configurations is None:
     return ("UNKNOWN", ["There were no configurations supplied to the script."])
 
-  if not STACK_NAME in configurations or not STACK_ROOT in configurations:
-    return (
-      "UNKNOWN",
-      ["cluster-env/stack_name and cluster-env/stack_root are required"],
-    )
-
-  path = stack_tools.get_stack_root(
-    configurations[STACK_NAME], configurations[STACK_ROOT]
-  )
+  try:
+    roots = json.loads(configurations.get(STACK_ROOT))
+  except (TypeError, ValueError):
+    return "UNKNOWN", ["Invalid or missing cluster-env/stack_root"]
+  if not isinstance(roots, dict):
+    return "UNKNOWN", ["Expected a mapping in cluster-env/stack_root"]
+  name = configurations.get(STACK_NAME)
+  # The installer can supply a single stack root without persisting stack_name.
+  if name in (None, "") and len(roots) == 1:
+    name = next(iter(roots))
+  path = roots.get(name) if isinstance(name, str) and name else None
+  if not isinstance(path, str) or not os.path.isabs(path) or "\x00" in path:
+    return "UNKNOWN", ["Cannot identify the active stack installation directory"]
 
   try:
     disk_usage = _get_disk_usage(path)
     result_code, label = _get_warnings_for_partition(parameters, disk_usage)
+  except OSError:
+    return "UNKNOWN", [f"Cannot read disk usage for {path}"]
   except NotImplementedError as platform_error:
     return "CRITICAL", [str(platform_error)]
 

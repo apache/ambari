@@ -33,6 +33,42 @@ from pwd import getpwnam
 
 
 class TestAlertDiskSpace(RMFTestCase):
+  @patch.object(OSCheck, "get_os_family", new=MagicMock(return_value="redhat"))
+  @patch("alert_disk_space._get_disk_usage")
+  def test_unique_stack_root_without_a_stack_name(self, usage):
+    usage.return_value = alert_disk_space.DiskInfo(
+      total=100000000000, used=94000000000, free=6000000000, path="/data/bigtop"
+    )
+    for name in (None, ""):
+      with self.subTest(name=name):
+        conf = {alert_disk_space.STACK_ROOT: '{"BIGTOP":"/data/bigtop"}'}
+        if name is not None:
+          conf[alert_disk_space.STACK_NAME] = name
+        state, labels = alert_disk_space.execute(configurations=conf)
+        self.assertEqual("CRITICAL", state)
+        self.assertIn("path=/data/bigtop", labels[0])
+        usage.assert_called_with("/data/bigtop")
+
+  @patch.object(OSCheck, "get_os_family", new=MagicMock(return_value="redhat"))
+  @patch("alert_disk_space._get_disk_usage")
+  def test_invalid_or_ambiguous_install_dir_is_not_guessed(self, usage):
+    for raw in (None, "", "missing", "[]", "{}", '{"A":"/a","B":"/b"}',
+                '{"A":null}', '{"A":"relative"}', '{"A":"/bad\\u0000name"}'):
+      with self.subTest(raw=raw):
+        conf = {alert_disk_space.STACK_ROOT: raw}
+        self.assertEqual("UNKNOWN", alert_disk_space.execute(configurations=conf)[0])
+    conf = {alert_disk_space.STACK_ROOT: '{"A":"/a"}', alert_disk_space.STACK_NAME: "B"}
+    self.assertEqual("UNKNOWN", alert_disk_space.execute(configurations=conf)[0])
+    usage.assert_not_called()
+
+  @patch.object(OSCheck, "get_os_family", new=MagicMock(return_value="redhat"))
+  @patch("alert_disk_space._get_disk_usage", side_effect=FileNotFoundError())
+  def test_stack_root_not_mounted(self, usage):
+    conf = {alert_disk_space.STACK_ROOT: '{"A":"/a","B":"/b"}',
+            alert_disk_space.STACK_NAME: "B"}
+    self.assertEqual("UNKNOWN", alert_disk_space.execute(configurations=conf)[0])
+    usage.assert_called_once_with("/b")
+
   @patch.object(OSCheck, "os_distribution", new=MagicMock(return_value=os_distro_value))
   @patch("alert_disk_space._get_disk_usage")
   @patch("os.path.isdir")
