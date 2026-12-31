@@ -68,6 +68,7 @@
       <xs:enumeration value="ubuntu14" /><!--for test-->
       <xs:enumeration value="ubuntu20" />
       <xs:enumeration value="ubuntu22" />
+      <xs:enumeration value="ubuntu24" />
       <xs:enumeration value="suse11" />
       <xs:enumeration value="suse11sp3" /><!--for test-->
       <xs:enumeration value="suse12" />

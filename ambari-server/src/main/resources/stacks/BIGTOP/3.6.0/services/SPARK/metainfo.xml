@@ -21,6 +21,28 @@
     <service>
       <name>SPARK</name>
       <version>3.5.8-1</version>
+      <osSpecifics>
+        <osSpecific>
+          <osFamily>redhat8,redhat9,openeuler22</osFamily>
+          <packages>
+            <package><name>spark_${stack_version}-core</name></package>
+            <package><name>spark_${stack_version}-python</name></package>
+            <package><name>spark_${stack_version}-history-server</name></package>
+            <package><name>spark_${stack_version}-thriftserver</name></package>
+            <package><name>spark_${stack_version}-datanucleus</name></package>
+          </packages>
+        </osSpecific>
+        <osSpecific>
+          <osFamily>ubuntu22,ubuntu24</osFamily>
+          <packages>
+            <package><name>spark-${stack_version}-core</name></package>
+            <package><name>spark-${stack_version}-python</name></package>
+            <package><name>spark-${stack_version}-history-server</name></package>
+            <package><name>spark-${stack_version}-thriftserver</name></package>
+            <package><name>spark-${stack_version}-datanucleus</name></package>
+          </packages>
+        </osSpecific>
+      </osSpecifics>
     </service>
   </services>
 </metainfo>

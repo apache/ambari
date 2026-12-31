@@ -88,29 +88,26 @@ class TestBigtop360RangerDependencies(unittest.TestCase):
         self.assertEqual(audit == "true" and cloud == "true", required)
 
   def test_native_package_lists_preserve_every_ranger_package(self):
-    inherited = {
-      item.findtext("osFamily"): [
-        (package.findtext("name"), package.findtext("condition"))
-        for package in item.findall("packages/package")
-      ]
-      for item in self.parent.findall("osSpecifics/osSpecific")
-    }
-    overrides = {
-      item.findtext("osFamily"): [
-        (package.findtext("name"), package.findtext("condition"))
-        for package in item.findall("packages/package")
-      ]
-      for item in self.child.findall("osSpecifics/osSpecific")
-    }
+    def package_groups(service):
+      groups = {}
+      for item in service.findall("osSpecifics/osSpecific"):
+        family = item.findtext("osFamily")
+        self.assertNotIn(family, groups)
+        packages = item.findall("packages/package")
+        self.assertEqual(3, len(packages), family)
+        self.assertNotIn("ambari-infra-solr-client", [p.findtext("name") for p in packages])
+        groups[family] = ET.canonicalize(ET.tostring(item.find("packages")), strip_text=True)
+      return groups
+
+    inherited = package_groups(self.parent)
+    overrides = package_groups(self.child)
+    self.assertEqual({"redhat8,redhat9,openeuler22", "ubuntu22"}, set(inherited))
+    # Only 3.6 adds Noble; its entire Ranger package contract is shared with Jammy.
+    inherited["ubuntu22,ubuntu24"] = inherited.pop("ubuntu22")
     self.assertEqual(set(inherited), set(overrides))
     for family, packages in inherited.items():
       with self.subTest(os_family=family):
-        self.assertNotIn("ambari-infra-solr-client", [item[0] for item in packages])
-        self.assertEqual(
-          packages,
-          overrides[family],
-        )
-        self.assertEqual(3, len(overrides[family]))
+        self.assertEqual(packages, overrides[family])
 
   def test_conditional_client_component_owns_its_real_package(self):
     infra = ET.parse(

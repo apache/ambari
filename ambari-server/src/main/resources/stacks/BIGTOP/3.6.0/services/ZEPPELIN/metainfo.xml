@@ -21,6 +21,20 @@
     <service>
       <name>ZEPPELIN</name>
       <version>0.11.2-1</version>
+      <osSpecifics>
+        <osSpecific>
+          <osFamily>redhat8,redhat9,openeuler22</osFamily>
+          <packages>
+            <package><name>zeppelin_${stack_version}</name></package>
+          </packages>
+        </osSpecific>
+        <osSpecific>
+          <osFamily>ubuntu22,ubuntu24</osFamily>
+          <packages>
+            <package><name>zeppelin-${stack_version}</name></package>
+          </packages>
+        </osSpecific>
+      </osSpecifics>
     </service>
   </services>
 </metainfo>

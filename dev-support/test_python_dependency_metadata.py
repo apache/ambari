@@ -224,6 +224,25 @@ class PythonDependencyMetadataTest(unittest.TestCase):
       errors,
     )
 
+  def test_deb_targets_keep_separate_abi_and_runtime_bounds(self):
+    root_pom = SCRIPT_PATH.parents[1] / "pom.xml"
+    errors = []
+    metadata_check._validate_runtime_profiles(root_pom, errors)
+    self.assertEqual([], errors)
+    original = root_pom.read_text(encoding="utf-8")
+    candidate = self.repository / "pom.xml"
+    for before, after in (
+      ("&lt;&lt; 3.13", "&lt;&lt; 3.14"),
+      (">cp310<", ">cp312<"),
+      (">cp39<", ">cp310<"),
+      ("python-wheel-cp312", "missing-target"),
+    ):
+      with self.subTest(before=before):
+        candidate.write_text(original.replace(before, after), encoding="utf-8")
+        errors = []
+        metadata_check._validate_runtime_profiles(candidate, errors)
+        self.assertTrue(errors)
+
   def test_jenkins_cannot_install_build_lock_with_runtime_python(self):
     (self.repository / "Jenkinsfile").write_text(
       "sh 'pip3 install --requirement requirements-build.lock'\n"

@@ -69,6 +69,10 @@ class TestBigtop360Stack(unittest.TestCase):
   def service_layers(self, name):
     for service, _ in self.service_layer_entries(name):
       yield service
+      parent = service.findtext("extends")
+      if parent and parent.startswith("common-services/"):
+        common = ET.parse(STACKS.parents[1] / parent / "metainfo.xml")
+        yield common.find(f"services/service[name='{name}']")
 
   def effective_service_field(self, name, field):
     for service in self.service_layers(name):
@@ -93,11 +97,17 @@ class TestBigtop360Stack(unittest.TestCase):
 
   def test_service_versions_match_bigtop_360_bom(self):
     versions = {}
+    inherited = set()
     for path in sorted((STACK / "services").glob("*/metainfo.xml")):
       for service in ET.parse(path).findall("services/service"):
         name = service.findtext("name")
-        self.assertNotIn(name, versions)
-        versions[name] = service.findtext("version")
+        self.assertNotIn(name, versions.keys() | inherited)
+        if service.find("version") is None:
+          self.assertEqual(["name", "osSpecifics"], [child.tag for child in service])
+          inherited.add(name)
+        else:
+          versions[name] = service.findtext("version")
+    self.assertEqual({"AMBARI_INFRA_SOLR", "KERBEROS", "VICTORIAMETRICS"}, inherited)
     self.assertEqual(self.EXPECTED_VERSIONS, versions)
 
   def test_service_scripts_resolve_through_inheritance(self):
@@ -182,25 +192,57 @@ class TestBigtop360Stack(unittest.TestCase):
       "ZOOKEEPER": {"zookeeper-${stack_version}"},
     }
     self.assertEqual(set(self.EXPECTED_VERSIONS), set(expected_packages))
+    expected_packages.update({
+      "AMBARI_INFRA_SOLR": {"ambari-infra-solr-client", "ambari-infra-solr"},
+      "KERBEROS": {"krb5-user", "krb5-config"},
+      "VICTORIAMETRICS": {"ambari-metrics"},
+    })
     for name, expected in expected_packages.items():
-      with self.subTest(service=name):
-        platforms = [
-          platform
-          for platform in self.effective_service_field(name, "osSpecifics").findall("osSpecific")
-          if "ubuntu22" in platform.findtext("osFamily", "").split(",")
-        ]
-        self.assertEqual(1, len(platforms))
-        packages = [package.findtext("name") for package in platforms[0].findall("packages/package")]
-        self.assertEqual(expected, set(packages))
-        self.assertEqual(len(packages), len(set(packages)))
+      for os_family in ("ubuntu22", "ubuntu24"):
+        with self.subTest(service=name, family=os_family):
+          platform = self.platform(name, os_family)
+          packages = [p.findtext("name") for p in platform.findall("packages/package")]
+          self.assertEqual(expected, set(packages))
+          self.assertEqual(len(packages), len(set(packages)))
+
+  def platform(self, name, family):
+    platforms = [
+      os for os in self.effective_service_field(name, "osSpecifics").findall("osSpecific")
+      if family in os.findtext("osFamily", "").split(",")
+    ]
+    self.assertEqual(1, len(platforms), (name, family))
+    return platforms[0]
+
+  def test_package_overlays_retain_inherited_rules(self):
+    # A child osSpecifics replaces the entire parent field. Only these three
+    # services already have a different package contract in BIGTOP 3.6.
+    overrides = {"YARN", "RANGER", "LIVY"}
+    for path in (STACK / "services").glob("*/metainfo.xml"):
+      for child in ET.parse(path).findall("services/service"):
+        name = child.findtext("name")
+        if name in overrides:
+          continue
+        with self.subTest(service=name):
+          layers = self.service_layers(name)
+          next(layers)
+          inherited = next(
+            item.find("osSpecifics") for item in layers if item.find("osSpecifics") is not None
+          )
+          actual = child.find("osSpecifics")
+          for family in actual.iter("osFamily"):
+            family.text = ",".join(f for f in family.text.split(",") if f != "ubuntu24")
+          self.assertEqual(
+            ET.canonicalize(ET.tostring(inherited), strip_text=True),
+            ET.canonicalize(ET.tostring(actual), strip_text=True),
+          )
 
   def test_ubuntu_yarn_keeps_ats_client_and_optional_ranger_dependency(self):
-    platforms = self.effective_service_field("YARN", "osSpecifics")
-    ubuntu = platforms.find("osSpecific[osFamily='ubuntu22']")
-    hbase = ubuntu.find("packages/package[name='hbase-${stack_version}']")
-    self.assertIsNone(hbase.find("condition"))
-    ranger = ubuntu.find("packages/package[name='ranger-${stack_version}-yarn-plugin']")
-    self.assertEqual("should_install_ranger_yarn_plugin", ranger.findtext("condition"))
+    for family in ("ubuntu22", "ubuntu24"):
+      ubuntu = self.platform("YARN", family)
+      hbase = ubuntu.find("packages/package[name='hbase-${stack_version}']")
+      self.assertIsNone(hbase.find("condition"))
+      ranger = ubuntu.find("packages/package[name='ranger-${stack_version}-yarn-plugin']")
+      self.assertEqual("should_install_ranger_yarn_plugin", ranger.findtext("condition"))
 
   def test_child_yarn_services_do_not_claim_each_others_configuration_files(self):
     directory = STACK / "services/YARN"
@@ -220,8 +262,8 @@ class TestBigtop360Stack(unittest.TestCase):
   def test_repository_targets_redhat9_and_this_stack_release(self):
     repositories = ET.parse(STACK / "repos/repoinfo.xml").getroot()
     platforms = repositories.findall("os")
-    self.assertEqual({"redhat9", "ubuntu22"}, {platform.get("family") for platform in platforms})
-    self.assertEqual(2, len(platforms))
+    self.assertEqual({"redhat9", "ubuntu22", "ubuntu24"}, {platform.get("family") for platform in platforms})
+    self.assertEqual(3, len(platforms))
     repository = repositories.find("os[@family='redhat9']/repo")
     self.assertEqual("BIGTOP-3.6.0", repository.findtext("repoid"))
     self.assertEqual("bigtop", repository.findtext("reponame"))
@@ -230,13 +272,24 @@ class TestBigtop360Stack(unittest.TestCase):
       repository.findtext("baseurl"),
     )
 
-  def test_ubuntu_repository_uses_jammy_and_requires_a_managed_mirror(self):
+  def test_ubuntu_repositories_use_the_matching_suite_and_require_a_managed_mirror(self):
     repositories = ET.parse(STACK / "repos/repoinfo.xml").getroot()
-    repository = repositories.find("os[@family='ubuntu22']/repo")
-    self.assertIsNotNone(repository)
-    self.assertEqual("BIGTOP-3.6.0", repository.findtext("repoid"))
-    self.assertEqual("jammy", repository.findtext("reponame"))
-    self.assertEqual("https://repo.invalid/bigtop/", repository.findtext("baseurl"))
+    for family, suite in (("ubuntu22", "jammy"), ("ubuntu24", "noble")):
+      repository = repositories.find(f"os[@family='{family}']/repo")
+      self.assertIsNotNone(repository, family)
+      self.assertEqual("BIGTOP-3.6.0", repository.findtext("repoid"))
+      self.assertEqual(suite, repository.findtext("reponame"))
+      self.assertEqual(suite, repository.findtext("distribution", suite))
+      self.assertEqual("main", repository.findtext("components", "main"))
+      self.assertEqual("https://repo.invalid/bigtop/", repository.findtext("baseurl"))
+
+  def test_noble_is_not_advertised_by_earlier_stack_versions(self):
+    for version in self.stack_chain[1:]:
+      repos = ET.parse(STACKS / version / "repos/repoinfo.xml")
+      self.assertIsNone(repos.find("os[@family='ubuntu24']"), version)
+      for path in (STACKS / version / "services").glob("*/metainfo.xml"):
+        for family in ET.parse(path).iter("osFamily"):
+          self.assertNotIn("ubuntu24", family.text.split(","), path)
 
   def test_tez_module_options_preserve_defaults_and_java8_compatibility(self):
     inherited = ET.parse(STACKS / "3.2.0/services/TEZ/configuration/tez-site.xml")

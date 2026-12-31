@@ -253,9 +253,56 @@ def _require_maven_execution(
     )
 
 
+TARGET_LOCK = "${project.build.directory}/python-runtime-${python.wheel.abi}.lock"
+
+
+def _validate_runtime_profiles(root_pom, errors):
+  namespace = {"m": MAVEN_NAMESPACE}
+  root = ElementTree.parse(root_pom).getroot()
+  for abi, version, lower, upper in (
+    ("cp39", "3.9.2", "3.9.2", "3.10"),
+    ("cp310", "3.10.0", "3.10", "3.11"),
+    ("cp312", "3.12.0", "3.12", "3.13"),
+  ):
+    scope = root
+    if abi != "cp39":
+      profiles = root.findall(
+        f"m:profiles/m:profile[m:id='python-wheel-{abi}']", namespace
+      )
+      if len(profiles) != 1:
+        errors.append(f"Expected exactly one python-wheel-{abi} profile")
+        continue
+      scope = profiles[0]
+    for key, value in (
+      ("python.wheel.version", version),
+      ("python.wheel.abi", abi),
+      ("python.deb.runtime.dependency", f"python3 (>= {lower}), python3 (<< {upper})"),
+    ):
+      if scope.findtext(f"m:properties/m:{key}", namespaces=namespace) != value:
+        errors.append(f"Expected {key}={value} for {abi}")
+
+
+def _require_runtime_lock(errors, component, executions, bundle):
+  selector = "select-python-runtime-lock"
+  _require_maven_execution(
+    errors, component, executions, selector,
+    (
+      "${maven.multiModuleProjectDirectory}/dev-support/python_artifact_audit.py",
+      "select-lock", "--lock", "${project.basedir}/src/main/python/requirements.lock",
+      "--platform", "${python.wheel.platform}", "--python-version",
+      "${python.wheel.version}", "--abi", "${python.wheel.abi}", "--output", TARGET_LOCK,
+    ),
+    phase="generate-resources",
+  )
+  order = list(executions)
+  if selector in order and bundle in order and order.index(selector) >= order.index(bundle):
+    errors.append(f"{component} must select the target lock before installing wheels")
+
+
 def _validate_maven_contracts(repository, errors):
   root_pom = repository / "pom.xml"
   if root_pom.is_file():
+    _validate_runtime_profiles(root_pom, errors)
     properties = _maven_properties(root_pom)
     if not properties.get("python.wheelhouse", "").strip():
       errors.append(
@@ -265,6 +312,7 @@ def _validate_maven_contracts(repository, errors):
   agent_pom = repository / "ambari-agent/pom.xml"
   if agent_pom.is_file():
     executions = _maven_executions(agent_pom)
+    _require_runtime_lock(errors, "Agent", executions, "bundle-python-binary-dependencies")
     _require_maven_execution(
       errors,
       "Agent",
@@ -297,7 +345,7 @@ def _validate_maven_contracts(repository, errors):
         "--abi",
         "${python.wheel.abi}",
         "--require-hashes",
-        "${project.basedir}/src/main/python/requirements.lock",
+        TARGET_LOCK,
       ),
       phase="generate-resources",
     )
@@ -335,7 +383,7 @@ def _validate_maven_contracts(repository, errors):
       executions,
       "audit-python-dependencies",
       (
-        "${project.basedir}/src/main/python/requirements.lock",
+        TARGET_LOCK,
         "${project.basedir}/src/main/python/requirements-sdist.lock",
         "${project.basedir}/src/main/python/requirements.in",
         "${project.basedir}/src/main/python/requirements-sdist.in",
@@ -354,6 +402,7 @@ def _validate_maven_contracts(repository, errors):
   server_pom = repository / "ambari-server/pom.xml"
   if server_pom.is_file():
     executions = _maven_executions(server_pom)
+    _require_runtime_lock(errors, "Server", executions, "bundle-python-dependencies")
     _require_maven_execution(
       errors,
       "Server",
@@ -369,7 +418,7 @@ def _validate_maven_contracts(repository, errors):
         "--abi",
         "${python.wheel.abi}",
         "--require-hashes",
-        "${project.basedir}/src/main/python/requirements.lock",
+        TARGET_LOCK,
       ),
       phase="generate-resources",
     )
@@ -387,7 +436,7 @@ def _validate_maven_contracts(repository, errors):
       executions,
       "audit-python-dependencies",
       (
-        "${project.basedir}/src/main/python/requirements.lock",
+        TARGET_LOCK,
         "${project.basedir}/src/main/python/requirements.in",
       ),
       phase="prepare-package",

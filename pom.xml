@@ -565,6 +565,14 @@
       </properties>
     </profile>
     <profile>
+      <id>python-wheel-cp312</id>
+      <properties>
+        <python.wheel.version>3.12.0</python.wheel.version>
+        <python.wheel.abi>cp312</python.wheel.abi>
+        <python.deb.runtime.dependency>python3 (&gt;= 3.12), python3 (&lt;&lt; 3.13)</python.deb.runtime.dependency>
+      </properties>
+    </profile>
+    <profile>
       <id>python-offline-wheelhouse</id>
       <activation>
         <property>

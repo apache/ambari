@@ -381,6 +381,30 @@
             </configuration>
           </execution>
           <execution>
+            <id>select-python-runtime-lock</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <executable>${executable.python}</executable>
+              <arguments>
+                <argument>${maven.multiModuleProjectDirectory}/dev-support/python_artifact_audit.py</argument>
+                <argument>select-lock</argument>
+                <argument>--lock</argument>
+                <argument>${project.basedir}/src/main/python/requirements.lock</argument>
+                <argument>--platform</argument>
+                <argument>${python.wheel.platform}</argument>
+                <argument>--python-version</argument>
+                <argument>${python.wheel.version}</argument>
+                <argument>--abi</argument>
+                <argument>${python.wheel.abi}</argument>
+                <argument>--output</argument>
+                <argument>${project.build.directory}/python-runtime-${python.wheel.abi}.lock</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <execution>
             <id>bundle-python-binary-dependencies</id>
             <phase>generate-resources</phase>
             <goals>
@@ -409,7 +433,7 @@
                 <argument>--target</argument>
                 <argument>${python.dependencies.dir}</argument>
                 <argument>--requirement</argument>
-                <argument>${project.basedir}/src/main/python/requirements.lock</argument>
+                <argument>${project.build.directory}/python-runtime-${python.wheel.abi}.lock</argument>
               </arguments>
               <environmentVariables>
                 <PIP_NO_INDEX>${python.pip.no.index}</PIP_NO_INDEX>
@@ -463,7 +487,7 @@
                 <argument>--root</argument>
                 <argument>${python.dependencies.dir}</argument>
                 <argument>--lock</argument>
-                <argument>${project.basedir}/src/main/python/requirements.lock</argument>
+                <argument>${project.build.directory}/python-runtime-${python.wheel.abi}.lock</argument>
                 <argument>--lock</argument>
                 <argument>${project.basedir}/src/main/python/requirements-sdist.lock</argument>
                 <argument>--manifest</argument>
