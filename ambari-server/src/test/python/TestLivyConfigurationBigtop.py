@@ -62,6 +62,22 @@ def params_module(**values):
 
 
 class TestLivyConfigurationContract(unittest.TestCase):
+  def test_kerberos_descriptor_binds_launch_identity_to_declared_service(self):
+    service = ElementTree.parse(LIVY / "metainfo.xml").find("./services/service")
+    descriptor, = json.loads((LIVY / "kerberos.json").read_text())["services"]
+    self.assertEqual(service.findtext("name"), descriptor["name"])
+    self.assertNotIn(descriptor["name"], [
+      role.text for role in service.findall("./components/component/name")
+    ])
+    role, = descriptor["components"]
+    self.assertEqual(service.findtext("./components/component/name"), role["name"])
+    identities = {item["name"]: item for item in role["identities"]}
+    for field in ("principal", "keytab"):
+      self.assertEqual(
+        "livy-conf/livy.server.launch.kerberos." + field,
+        identities["livyuser"][field]["configuration"],
+      )
+
   def setUp(self):
     Logger.initialize_logger()
     self._environment = Environment(str(LIVY / "package"), test_mode=True)
