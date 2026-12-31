@@ -24,6 +24,7 @@ import tempfile
 from types import ModuleType, SimpleNamespace
 import sys
 import unittest
+from xml.etree import ElementTree
 from unittest.mock import MagicMock, patch
 
 from TestZeppelinLifecycleBigtop import SERVER, params_module
@@ -72,6 +73,55 @@ class TestZeppelinLocalStateBigtop(unittest.TestCase):
     self.directories.append((str(path), options))
     Path(path).mkdir(parents=True, exist_ok=True)
     Path(path).chmod(options["mode"])
+
+  def test_only_bigtop_36_declares_the_repository_for_fresh_installs(self):
+    stack = Path(__file__).resolve().parents[2] / "main/resources/stacks/BIGTOP"
+    for version in ("3.2.0", "3.3.0", "3.6.0"):
+      site = stack / version / "services/ZEPPELIN/configuration/zeppelin-site.xml"
+      entries = ElementTree.parse(site).findall(
+        "./property[name='zeppelin.interpreter.localRepo']"
+      ) if site.exists() else []
+      if version == "3.6.0":
+        entry, = entries
+        self.assertEqual("/var/lib/zeppelin/local-repo", entry.findtext("value"))
+        self.assertEqual("false", entry.find("on-ambari-upgrade").get("add"))
+      else:
+        self.assertEqual([], entries)
+
+  def test_repository_preserves_custom_values_and_older_stacks(self):
+    site = self.params.config["configurations"]["zeppelin-site"]
+    self.params.stack_version_formatted = "3.6.0"
+    SERVER.prepare_interpreter_repository(self.params)
+    site["zeppelin.interpreter.localRepo"] = "/srv/admin/repository"
+    SERVER.prepare_interpreter_repository(self.params)
+    self.assertEqual("/srv/admin/repository", site["zeppelin.interpreter.localRepo"])
+    site["zeppelin.interpreter.localRepo"] = "/var/lib/zeppelin/local-repo"
+    for version in ("3.2.0", "3.3.0"):
+      self.params.stack_version_formatted = version
+      SERVER.prepare_interpreter_repository(self.params)
+    self.assertEqual([], self.directories)
+
+  def test_repository_is_created_once_and_preserves_existing_contents(self):
+    path = self.root / "local-repo"
+    self.params.stack_version_formatted = "3.6.0"
+    self.params.config["configurations"]["zeppelin-site"]["zeppelin.interpreter.localRepo"] = str(path)
+    with patch.object(SERVER, "DEFAULT_INTERPRETER_REPOSITORY", str(path)):
+      SERVER.prepare_interpreter_repository(self.params)
+      marker = path / "retained"
+      marker.write_text("original")
+      SERVER.prepare_interpreter_repository(self.params)
+    self.assertEqual("original", marker.read_text())
+    self.assertEqual((str(path), dict(owner="zeppelin", group="zeppelin", mode=0o750, create_parents=True)), self.directories[-1])
+
+  def test_repository_rejects_symlink_without_changing_target(self):
+    path = self.root / "local-repo"
+    path.symlink_to(self.managed, target_is_directory=True)
+    self.params.stack_version_formatted = "3.6.0"
+    self.params.config["configurations"]["zeppelin-site"]["zeppelin.interpreter.localRepo"] = str(path)
+    with patch.object(SERVER, "DEFAULT_INTERPRETER_REPOSITORY", str(path)):
+      with self.assertRaises(Fail):
+        SERVER.prepare_interpreter_repository(self.params)
+    self.assertEqual([], self.directories)
 
   def write_file(self, path, **options):
     self.files.append((str(path), options))

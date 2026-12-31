@@ -22,6 +22,32 @@
     <service>
       <name>LIVY</name>
       <version>0.8.0-1</version>
+      <osSpecifics>
+        <osSpecific>
+          <osFamily>redhat8,redhat9</osFamily>
+          <packages>
+            <package><name>spark_${stack_version}-core</name></package>
+            <package><name>spark_${stack_version}-python</name></package>
+            <package><name>livy_${stack_version}</name></package>
+          </packages>
+        </osSpecific>
+        <osSpecific>
+          <osFamily>openeuler22</osFamily>
+          <packages>
+            <package><name>spark_${stack_version}-core</name></package>
+            <package><name>spark_${stack_version}-python</name></package>
+            <package><name>livy</name></package>
+          </packages>
+        </osSpecific>
+        <osSpecific>
+          <osFamily>ubuntu22</osFamily>
+          <packages>
+            <package><name>spark-${stack_version}-core</name></package>
+            <package><name>spark-${stack_version}-python</name></package>
+            <package><name>livy</name></package>
+          </packages>
+        </osSpecific>
+      </osSpecifics>
     </service>
   </services>
 </metainfo>

@@ -105,11 +105,15 @@ class TestBigtopStackCatalog(unittest.TestCase):
         self.assertTrue(declared, metadata_file)
         self.assertLessEqual(declared, supported, metadata_file)
         declared_groups.add(declared)
-      self.assertEqual(
-        {frozenset(rpm_families), frozenset({"ubuntu22"})},
-        declared_groups,
-        metadata_file,
-      )
+      expected_groups = {frozenset(rpm_families), frozenset({"ubuntu22"})}
+      if metadata_file == BIGTOP_STACKS / "3.3.0/services/LIVY/metainfo.xml":
+        # Only the Red Hat family uses a versioned Livy RPM in BIGTOP 3.3.
+        expected_groups = {
+          frozenset({"redhat8", "redhat9"}),
+          frozenset({"openeuler22"}),
+          frozenset({"ubuntu22"}),
+        }
+      self.assertEqual(expected_groups, declared_groups, metadata_file)
 
     for stack_version in ("3.2.0", "3.3.0", "3.4.0"):
       repository = ElementTree.parse(

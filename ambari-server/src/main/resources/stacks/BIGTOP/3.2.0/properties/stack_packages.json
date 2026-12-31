@@ -329,13 +329,13 @@
         "LIVY_SERVER": {
           "STACK-SELECT-PACKAGE": "livy-server",
           "INSTALL": [
-            "livy"
+            "livy-server"
           ],
           "PATCH": [
-            "livy"
+            "livy-server"
           ],
           "STANDARD": [
-            "livy"
+            "livy-server"
           ]
         }
       },
@@ -530,13 +530,13 @@
         "ZEPPELIN_SERVER": {
           "STACK-SELECT-PACKAGE": "zeppelin-server",
           "INSTALL": [
-            "zeppelin"
+            "zeppelin-server"
           ],
           "PATCH": [
-            "zeppelin"
+            "zeppelin-server"
           ],
           "STANDARD": [
-            "zeppelin"
+            "zeppelin-server"
           ]
         }
       },
