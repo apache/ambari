@@ -20,7 +20,8 @@ limitations under the License.
 
 # Python Imports
 import os
-from contextlib import nullcontext
+import subprocess
+from contextlib import ExitStack, nullcontext
 from urllib.parse import urlparse
 
 # Ambari Commons & Resource Management Imports
@@ -152,6 +153,47 @@ def hive(name=None):
 
 def setup_hiveserver2():
   import params
+  from hive_tez_runtime import stage_tez_runtime
+  from resource_management.libraries.providers.hdfs_resource import WebHDFSUtil
+
+  # TEZ_CLIENT is installed before HDFS is up. Stage its managed files
+  # alongside the other DFS resources required at HiveServer2 startup.
+  with ExitStack() as resources:
+    environment = None
+
+    def web():
+      nonlocal environment
+      if params.security_enabled and environment is None:
+        cache = resources.enter_context(
+          PrivateKerberosCache(
+            params.hdfs_user, params.user_group, params.tmp_dir, "ambari-hive-tez-"
+          )
+        )
+        cache.kinit(
+          params.kinit_path_local, params.hdfs_user_keytab, params.hdfs_principal_name
+        )
+        environment = cache.environment
+      return WebHDFSUtil(
+        {"dfs.https.enable": "false", **params.hdfs_site},
+        urlparse(params.default_fs).netloc,
+        params.hdfs_user,
+        params.security_enabled,
+        environment=environment,
+      )
+
+    def dfs(*args):
+      code, _, _ = shell.call(
+        ("hdfs", "dfs", *args),
+        stderr=subprocess.PIPE,
+        user=params.hdfs_user,
+        env=environment,
+        path=params.execute_path,
+        timeout=120,
+        timeout_kill_strategy=TerminateStrategy.KILL_PROCESS_GROUP,
+      )
+      return code
+
+    server_site = stage_tez_runtime(params, dfs, web)
 
   File(
     params.start_hiveserver2_path,
@@ -164,7 +206,7 @@ def setup_hiveserver2():
   XmlConfig(
     "hiveserver2-site.xml",
     conf_dir=params.hive_conf_dir,
-    configurations=params.config["configurations"]["hiveserver2-site"],
+    configurations=server_site,
     configuration_attributes=params.config["configurationAttributes"][
       "hiveserver2-site"
     ],
