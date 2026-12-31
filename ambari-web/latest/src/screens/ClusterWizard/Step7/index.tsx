@@ -654,6 +654,7 @@ export default function Step7({ wizardName = "clusterCreation" }: PropTypes) {
     runWithAdvisorRequest,
     advisorScopeKey,
     checkpointConfiguration,
+    wizardName === "clusterCreation" ? mastersData : undefined,
   );
 
   const recommendationBlocked = Boolean(

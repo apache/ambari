@@ -44,6 +44,17 @@ with a fresh stack default. If the refreshed catalog omits an unresolved
 property, keep the current draft and show the retry error instead of
 replacing the draft with a partial tree.
 
+### Step 7 Hive proxy settings
+
+For the new BIGTOP installer, retain the advisor's Hive proxy host/group
+pair in the submitted core-site model, not just in the list of suggested
+changes. Unlike the generic Ember custom-property merge, limit this path
+to hosts assigned HiveServer2 or WebHCat under that service account.
+Remove an unedited installer pair if the account changes or a host loses
+its assigned role. Explicit policies and deletion markers take precedence.
+Exercise both a fresh install and a restored draft, and check the submitted
+values before the first Hive service check.
+
 ## Mpackstore Handoff: 2026-09-22
 
 The global package page now imports an entire mpackstore bundle before users

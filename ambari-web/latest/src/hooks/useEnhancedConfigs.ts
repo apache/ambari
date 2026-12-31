@@ -44,6 +44,11 @@ import { useDebounce } from "./useDebounce";
 import { groupPropertyValues } from "../Utils/dataUtils";
 import useHostComponents from "../screens/ClusterWizard/hooks/useHostComponents";
 import { buildAddServiceRecommendationPayload } from "./addServiceRecommendationPayload";
+import {
+  addInstallerHiveProxySettings,
+  isCustomProxySetting,
+  type InstallerMaster,
+} from "./installerHiveProxy";
 import type { RunWithStackAdvisorRequest } from "../screens/ClusterWizard/managedDependencyAdvisor";
 import { responseErrorMessage } from "../Utils/httpError";
 
@@ -138,6 +143,7 @@ function useEnhancedConfigs(
   checkpointConfigProperties?: (
     configProperties: ConfigPropertiesType,
   ) => Promise<unknown>,
+  installerMasters?: InstallerMaster[],
 ) {
   const {
     cluster: { stack, versionNum, cluster_id: clusterId },
@@ -568,6 +574,12 @@ function useEnhancedConfigs(
 
     if (!recommendAttribute) {
       updateConfigsByRecommendations(configurations, configsCopy);
+      if (controllerName === "clusterCreation" && STACK === "BIGTOP" && installerMasters) {
+        addInstallerHiveProxySettings(
+          configsCopy, configurations["core-site"]?.properties, HOSTS,
+          deletedProperties, installerMasters,
+        );
+      }
       addByRecommendations(configurations, configsCopy);
       cleanUpRecommendations();
     }
@@ -592,6 +604,11 @@ function useEnhancedConfigs(
           const fileName = property.fileName;
           
           const propertyId = `${propertyName}_${configType}`;
+          if (controllerName === "clusterCreation" && STACK === "BIGTOP" &&
+              isCustomProxySetting(configCategory, propertyName)) {
+            // A recommendation must not widen an existing, possibly partial rule.
+            return;
+          }
           if (processedProperties.has(propertyId)) {
             return;
           }
