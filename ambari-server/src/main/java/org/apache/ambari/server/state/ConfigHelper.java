@@ -17,6 +17,7 @@
  */
 package org.apache.ambari.server.state;
 
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -69,7 +70,12 @@ import org.slf4j.LoggerFactory;
 import com.google.common.base.Objects;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.google.common.collect.HashBasedTable;
 import com.google.common.collect.Maps;
+import com.google.common.collect.Table;
+import com.google.common.hash.HashCode;
+import com.google.common.hash.HashFunction;
+import com.google.common.hash.Hashing;
 import com.google.inject.Inject;
 import com.google.inject.Provider;
 import com.google.inject.Singleton;
@@ -101,6 +107,12 @@ public class ConfigHelper {
   private final Map<Long, Map<Long, Map<String, Map<String, Boolean>>>> stateCache = new HashMap<>();
 
   private final Cache<Integer, String> refreshConfigCommandCache;
+
+  // The holder encrypts the cached event in place. Keep only process-keyed
+  // comparisons, outside the wire object, for as long as that exact event lives.
+  private final Cache<ClusterConfigs, Table<String, String, HashCode>> agentSecretChecks =
+      CacheBuilder.newBuilder().weakKeys().build();
+  private final HashFunction secretCheck;
 
   private static final Logger LOG =
       LoggerFactory.getLogger(ConfigHelper.class);
@@ -154,6 +166,8 @@ public class ConfigHelper {
     clusters = c;
     ambariMetaInfo = metaInfo;
     this.clusterDAO = clusterDAO;
+    secretCheck = configuration.shouldEncryptSensitiveData()
+        ? Hashing.hmacSha256(new SecureRandom().generateSeed(32)) : null;
     STALE_CONFIGS_CACHE_ENABLED = configuration.isStaleConfigCacheEnabled();
     STALE_CONFIGS_CACHE_EXPIRATION_TIME = configuration.staleConfigCacheExpiration();
     staleConfigsCache = CacheBuilder.newBuilder().
@@ -1725,7 +1739,8 @@ public class ConfigHelper {
 
           for (String currentKey : currentTypedConfigs.keySet()) {
             if (!previousTypedConfigs.containsKey(currentKey)
-                || !currentTypedConfigs.get(currentKey).equals(previousTypedConfigs.get(currentKey))) {
+                || (!java.util.Objects.equals(currentTypedConfigs.get(currentKey), previousTypedConfigs.get(currentKey))
+                    && !sameAgentSecret(previousClusterConfigs, currentClusterConfigs, currentConfigType, currentKey))) {
               changedKeys.add(currentKey);
             }
           }
@@ -2248,11 +2263,40 @@ public class ConfigHelper {
 
       // Keep the payload sorted so the per-host config hash (computed from the JSON serialization)
       // is stable for unchanged configs; see ClusterConfigs.
-      clustersConfigs.put(Long.toString(cl.getClusterId()),
-          new ClusterConfigs(sortConfigurations(configurations), sortConfigurationAttributes(configurationAttributes)));
+      ClusterConfigs payload = new ClusterConfigs(sortConfigurations(configurations),
+          sortConfigurationAttributes(configurationAttributes));
+      rememberAgentSecrets(cl, payload);
+      clustersConfigs.put(Long.toString(cl.getClusterId()), payload);
     }
 
     return new AgentConfigsUpdateEvent(hostId, clustersConfigs);
+  }
+
+  void rememberAgentSecrets(Cluster cluster, ClusterConfigs payload) {
+    if (secretCheck == null) {
+      return;
+    }
+    Table<String, String, HashCode> checks = HashBasedTable.create();
+    StackId stack = cluster.getDesiredStackVersion();
+    payload.getConfigurations().forEach((type, values) -> {
+      for (String name : cluster.getConfigPropertiesTypes(type, stack)
+          .getOrDefault(PropertyType.PASSWORD, Collections.emptySet())) {
+        String value = values.get(name);
+        if (value != null) {
+          checks.put(type, name, secretCheck.hashUnencodedChars(value));
+        }
+      }
+    });
+    if (!checks.isEmpty()) {
+      agentSecretChecks.put(payload, checks);
+    }
+  }
+
+  boolean sameAgentSecret(ClusterConfigs previous, ClusterConfigs current, String type, String name) {
+    Table<String, String, HashCode> before = agentSecretChecks.getIfPresent(previous);
+    Table<String, String, HashCode> after = agentSecretChecks.getIfPresent(current);
+    return before != null && after != null && before.contains(type, name)
+        && before.get(type, name).equals(after.get(type, name));
   }
 
   private SortedMap<String, SortedMap<String, String>> sortConfigurations(Map<String, Map<String, String>> configurations) {
