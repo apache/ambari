@@ -190,7 +190,8 @@ class HdfsResourceJar:
 
 
 class WebHDFSCallException(Fail):
-  def __init__(self, message, result_message):
+  def __init__(self, message, result_message, status_code=None):
+    self.status_code = status_code
     self.result_message = result_message
     super(WebHDFSCallException, self).__init__(message)
 
@@ -232,7 +233,8 @@ class WebHDFSUtil:
       else "dfs.namenode.http-address"
     )
     address = namenode_ha_utils.get_property_for_active_namenode(
-      hdfs_site, nameservice, address_property, security_enabled, run_user
+      hdfs_site, nameservice, address_property, security_enabled, run_user,
+      environment=environment,
     )
     protocol = "https" if self.is_https_enabled else "http"
 
@@ -368,7 +370,7 @@ class WebHDFSUtil:
         status_code,
         formatted_output,
       )
-      raise WebHDFSCallException(err_msg, result_dict)
+      raise WebHDFSCallException(err_msg, result_dict, status_code=status_code)
 
     return result_dict
 

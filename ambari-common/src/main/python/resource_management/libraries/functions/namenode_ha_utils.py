@@ -318,7 +318,7 @@ def get_properties_for_all_nameservices(hdfs_site, property_name):
 
 
 def get_property_for_active_namenode(
-  hdfs_site, name_service, property_name, security_enabled, run_user
+  hdfs_site, name_service, property_name, security_enabled, run_user, environment=None
 ):
   """
   For dfs.namenode.rpc-address:
@@ -336,7 +336,8 @@ def get_property_for_active_namenode(
       )
 
     active_namenodes = get_namenode_states(
-      hdfs_site, security_enabled, run_user, name_service=name_service
+      hdfs_site, security_enabled, run_user, name_service=name_service,
+      environment=environment,
     )[0]
 
     if not len(active_namenodes):
