@@ -29,6 +29,19 @@ HIVE_ENV = (
 
 
 class TestHiveBigtop(unittest.TestCase):
+  def test_hive4_reporter_classes_keep_jmx_without_unshaded_hadoop2(self):
+    config = HIVE_ENV.parents[4] / "3.6.0/services/HIVE/configuration/hive-site.xml"
+    site = ET.parse(config)
+    name = "hive.service.metrics.codahale.reporter.classes"
+    reporters = site.findtext(f"property[name='{name}']/value", default="")
+    self.assertEqual(
+      [
+        "org.apache.hadoop.hive.common.metrics.metrics2.JsonFileMetricsReporter",
+        "org.apache.hadoop.hive.common.metrics.metrics2.JmxMetricsReporter",
+      ],
+      reporters.split(","),
+    )
+
   def test_bigtop_shell_configuration_is_well_formed_xml(self):
     hdfs_env = HIVE_ENV.parents[2] / "HDFS/configuration/hadoop-env.xml"
     for configuration in (HIVE_ENV, hdfs_env):

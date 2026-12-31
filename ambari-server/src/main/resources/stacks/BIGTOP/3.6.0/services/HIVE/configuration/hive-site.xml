@@ -21,9 +21,21 @@
 -->
 <configuration>
   <property>
+    <name>hive.tez.java.opts</name>
+    <value>-server -Djava.net.preferIPv4Stack=true -XX:NewRatio=8 -XX:+UseNUMA -XX:+ResizeTLAB -Xlog:gc*</value>
+    <description>Use the collector selected by Tez instead of forcing a second collector for Hive tasks.</description>
+    <on-ambari-upgrade add="false" />
+  </property>
+  <property>
     <name>metastore.metrics.reporters</name>
     <value>json,jmx</value>
     <description>Use Hive 4's native JSON and JMX reporters.</description>
+    <on-ambari-upgrade add="false" />
+  </property>
+  <property>
+    <name>hive.service.metrics.codahale.reporter.classes</name>
+    <value>org.apache.hadoop.hive.common.metrics.metrics2.JsonFileMetricsReporter,org.apache.hadoop.hive.common.metrics.metrics2.JmxMetricsReporter</value>
+    <description>Override the inherited class list, which takes precedence over the legacy reporter names. Hive 4 cannot initialize the unshaded Hadoop2 reporter.</description>
     <on-ambari-upgrade add="false" />
   </property>
   <property>

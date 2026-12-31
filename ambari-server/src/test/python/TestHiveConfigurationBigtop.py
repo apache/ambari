@@ -52,6 +52,21 @@ def properties(path):
 
 
 class TestHiveConfigurationContract(unittest.TestCase):
+  def test_disabling_kerberos_does_not_restore_example_hs2_credentials(self):
+    defaults = properties(HIVE / "configuration/hive-site.xml")
+    descriptor = json.loads((HIVE / "kerberos.json").read_text())
+    server, = [
+      item for service in descriptor["services"] for item in service["components"]
+      if item["name"] == "HIVE_SERVER"
+    ]
+    for field in ("principal", "keytab"):
+      name = "hive.server2.authentication.kerberos." + field
+      self.assertEqual("", defaults[name])
+      self.assertTrue(any(
+        item.get(field, {}).get("configuration") == "hive-site/" + name
+        for item in server["identities"]
+      ))
+
   def test_hive_and_hcatalog_clients_configure_ranger_after_site_files(self):
     for filename, class_name in (
       ("hive_client.py", "HiveClient"), ("hcat_client.py", "HCatClient")
