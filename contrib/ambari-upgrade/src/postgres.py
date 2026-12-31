@@ -15,9 +15,11 @@
 
 """PostgreSQL snapshots, isolated restore proofs and a reversible name swap."""
 import os
+import secrets
 import subprocess
+import time
 
-from contract import TABLES, check_rollback, decode, require, same_restore
+from contract import TABLES, Refused, check_rollback, decode, require, rollback_open, same_restore
 
 
 def run(args, *, data=None, source=None, target=None, timeout=300, code="command_failed"):
@@ -36,15 +38,19 @@ class Database:
         self.copy = "au_restore_" + spec["run"]
         self.failed = "au_failed_" + spec["run"]
         self.port = str(conf["port"])
+        self.probe = "ambari_upgrade_" + secrets.token_hex(12)
         require(self.name not in {self.temp, self.copy, self.failed}, "name_collision")
 
     def command(self, program, *args):
-        return ["runuser", "-u", "postgres", "--", program, "-h", "/var/run/postgresql",
+        prefix = ["runuser", "-u", "postgres", "--"]
+        if program == "psql":
+            prefix.extend(["env", "PGAPPNAME=" + self.probe])
+        return [*prefix, program, "-h", "/var/run/postgresql",
                 "-p", self.port, *args]
 
-    def query(self, sql, database="postgres"):
-        result = run(self.command("psql", "-XqAt", "-w", "-v", "ON_ERROR_STOP=1", "-d", database),
-                     data=sql.encode(), code="database_query")
+    def query(self, sql, database="postgres", timeout=300):
+        cmd = self.command("psql", "-XqAt", "-w", "-v", "ON_ERROR_STOP=1", "-d", database)
+        result = run(cmd, data=sql.encode(), timeout=timeout, code="database_query")
         return decode(result)
 
     def inventory(self):
@@ -53,9 +59,28 @@ class Database:
                           (self.name, self.temp, self.copy, self.failed)) or {}
 
     def idle(self):
-        n = self.query("""SELECT to_json(count(*)) FROM pg_stat_activity
-                       WHERE datname IN ('%s','%s','%s');""" % (self.name, self.temp, self.copy))
-        require(n == 0, "database_in_use")
+        # Never ignore a backend: wait only for autovacuum or a local idle
+        # psql backend left by this worker. All other sessions veto the operation.
+        sql = """SELECT to_json(CASE WHEN count(*)=0 THEN 0
+                 WHEN bool_and(coalesce(backend_type='autovacuum worker' OR
+                   (backend_type='client backend' AND state='idle' AND client_addr IS NULL
+                    AND usename='postgres' AND application_name='%s'),false))
+                 THEN -1 ELSE 1 END) FROM pg_stat_activity
+                 WHERE datname IN ('%s','%s','%s');""" % (self.probe, self.name, self.temp, self.copy)
+        end = time.monotonic() + 5
+        clear = disturbed = False
+        for _ in range(20):
+            remaining = end - time.monotonic()
+            require(remaining > 0, "database_in_use")
+            state = self.query(sql, timeout=remaining)
+            require(type(state) is int and state in (0, -1), "database_in_use")
+            if state == 0 and clear:
+                require(time.monotonic() < end, "database_in_use")
+                return disturbed
+            clear = state == 0
+            disturbed |= not clear
+            time.sleep(0.2)
+        raise Refused("database_in_use")
 
     def snapshot(self, name=None):
         name = name or self.name
@@ -116,11 +141,16 @@ class Database:
         require(ids.get(self.name) == expected["oid"] and ids.get(self.copy) == restored_oid
                 and self.failed not in ids and restored_oid != expected["oid"], "switch_identity")
         self.idle()
-        restored = self.snapshot(self.copy)
-        require(restored["oid"] == restored_oid, "restore_identity_changed")
-        same_restore(expected, restored)
-        check_rollback(migrated, self.snapshot(), activated)
-        self.idle()
+        for _ in range(2):
+            restored = self.snapshot(self.copy)
+            require(restored["oid"] == restored_oid, "restore_identity_changed")
+            same_restore(expected, restored)
+            check_rollback(migrated, self.snapshot(), activated)
+            if not self.idle():
+                break
+        else:
+            raise Refused("database_in_use")
+        require(rollback_open(activated), "rollback_window_closed")
         # One transaction: no drop, no forced disconnect, and preserve the failed database.
         sql = """
         BEGIN;

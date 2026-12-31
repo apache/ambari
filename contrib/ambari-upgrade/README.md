@@ -232,6 +232,12 @@ Compare the proposed loss of post-checkpoint changes with the operator
 records. Keep management writes disabled. The controller compares the
 recorded target snapshot before and after stopping management services.
 The worker repeats that check and verifies the staged copy before switching.
+Each idle check requires two consecutive empty samples. On PostgreSQL 10+
+the worker allows up to five seconds per check for autovacuum or its own
+tagged, local idle psql session to disappear. Other clients veto immediately.
+After a transient backend in the final check, both snapshots are checked
+once more; another disturbance or an expired window prevents switching.
+The tool does not interrupt backends or disable database maintenance.
 The checks cover database identity, owner and database ACL, version, required
 tables, cluster names, host IDs/names and memberships, desired role placement,
 account IDs/principal IDs/active flags, Ambari privilege mappings, config

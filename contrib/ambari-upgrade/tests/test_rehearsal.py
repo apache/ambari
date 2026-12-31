@@ -172,6 +172,42 @@ class Policy(unittest.TestCase):
       self.assertEqual(query.call_count, 1)
       self.assertIn("pg_stat_activity", query.call_args.args[0])
 
+  def test_transient_backend_must_clear_twice_and_remain_bounded(self):
+    db = Database(spec())
+    with patch("postgres.time.sleep"), patch.object(db, "query") as query:
+      query.side_effect = [-1, 0, -1, 0, 0]
+      self.assertTrue(db.idle())
+      self.assertEqual(query.call_count, 5)
+      query.side_effect = [-1] * 20
+      with self.assertRaisesRegex(Refused, "database_in_use"):
+        db.idle()
+      query.side_effect = [0, 1]
+      with self.assertRaisesRegex(Refused, "database_in_use"):
+        db.idle()
+
+  def test_wait_does_not_authorize_drift_or_extend_deadline(self):
+    db = Database(spec())
+    original, live = snapshot(), snapshot(TARGET)
+    copy = dict(original, name=db.copy, oid=321)
+    with (
+      patch.object(db, "inventory", return_value={db.name: 123, db.copy: 321}),
+      patch.object(db, "query") as query,
+      patch.object(db, "idle") as idle,
+      patch.object(db, "snapshot") as observe,
+      patch("contract.time.time") as now,
+    ):
+      now.return_value = 101
+      idle.side_effect = [False, True]
+      observe.side_effect = [copy, live, copy, dict(live, pending=1)]
+      with self.assertRaisesRegex(Refused, "rollback_database_changed"):
+        db.switch(original, 321, live, 100)
+      now.side_effect = [101, 100 + ROLLBACK_SECONDS]
+      idle.side_effect = [False, False]
+      observe.side_effect = [copy, live]
+      with self.assertRaisesRegex(Refused, "rollback_window_closed"):
+        db.switch(original, 321, live, 100)
+      query.assert_not_called()
+
   def test_missing_journal_entry_cannot_be_skipped(self):
     with tempfile.TemporaryDirectory() as d:
       path = Path(d) / "000002.json"
@@ -517,7 +553,7 @@ class RecoveryGuards(unittest.TestCase):
     with (
       patch("contract.time.time", return_value=101),
       patch.object(db, "inventory", return_value={db.name: 123, db.copy: 321}),
-      patch.object(db, "idle"),
+      patch.object(db, "idle", return_value=False),
       patch.object(db, "snapshot") as observe,
       patch.object(db, "query", return_value={db.name: 321, db.failed: 123}) as query,
     ):
