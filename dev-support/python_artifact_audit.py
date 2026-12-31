@@ -365,6 +365,36 @@ def _target_environment(python_version, platform):
   }
 
 
+def _runtime_environment(python_version, platform, abi):
+  version = re.fullmatch(r"(3)\.(\d+)(?:\.\d+)?", python_version)
+  if not version or abi != "cp" + "".join(version.groups()):
+    raise AuditError(f"Target Python version {python_version} and ABI {abi} disagree")
+  if platform not in ELF_MACHINES:
+    raise AuditError(f"Unsupported target wheel platform: {platform}")
+  return _target_environment(python_version, platform)
+
+
+def select_runtime_lock(path, python_version, platform, abi):
+  """Evaluate markers for the target, not the Python interpreter running pip."""
+  environment = _runtime_environment(python_version, platform, abi)
+  # Validate every pin and hash, including dependencies inactive on this target.
+  parse_locks([path])
+  selected = []
+  for line_number, entry in _logical_lock_lines(path):
+    requirement, hashes = re.split(r"\s+(?=--hash=)", entry, maxsplit=1)
+    pin, separator, marker = requirement.partition(";")
+    if not LOCK_ENTRY.fullmatch(pin.strip()) or any(
+      not LOCK_HASH.fullmatch(token) for token in hashes.split()
+    ):
+      raise AuditError(f"Invalid runtime lock entry: {path}:{line_number}")
+    if separator and not MarkerEvaluator(marker.strip(), environment).evaluate():
+      continue
+    selected.append(f"{pin.strip()} {hashes}")
+  if not selected:
+    raise AuditError("Target runtime lock contains no active pins")
+  return "\n".join(selected) + "\n"
+
+
 def _validate_dependency_closure(distributions, environment):
   for name, distribution in distributions.items():
     for requirement in distribution["metadata"].get_all("Requires-Dist", []):
@@ -614,7 +644,7 @@ def _validate_licenses(distributions, license_path):
   return conclusions
 
 
-def _write_json_atomic(path, value):
+def _write_text_atomic(path, content):
   output = Path(path)
   output.parent.mkdir(parents=True, exist_ok=True)
   descriptor, temporary_name = tempfile.mkstemp(
@@ -622,8 +652,7 @@ def _write_json_atomic(path, value):
   )
   try:
     with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-      json.dump(value, stream, indent=2, sort_keys=True)
-      stream.write("\n")
+      stream.write(content)
       stream.flush()
       os.fsync(stream.fileno())
     os.replace(temporary_name, output)
@@ -677,7 +706,7 @@ def audit(
       )
     raise AuditError("Installed distributions differ from locks: " + "; ".join(details))
 
-  environment = _target_environment(python_version, platform)
+  environment = _runtime_environment(python_version, platform, abi)
   _validate_dependency_closure(distributions, environment)
   if manifest_paths:
     manifest = parse_manifests(manifest_paths)
@@ -723,14 +752,29 @@ def audit(
 
 
 def main(argv=None):
+  argv = sys.argv[1:] if argv is None else argv
   parser = argparse.ArgumentParser(description=__doc__)
+  parser.add_argument("--platform", required=True)
+  parser.add_argument("--python-version", required=True)
+  parser.add_argument("--abi", required=True)
+  if argv[:1] == ["select-lock"]:
+    parser.add_argument("--lock", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    arguments = parser.parse_args(argv[1:])
+    if arguments.lock.resolve() == arguments.output.resolve():
+      parser.error("The generated lock must not replace the input lock")
+    try:
+      content = select_runtime_lock(
+        arguments.lock, arguments.python_version, arguments.platform, arguments.abi
+      )
+      _write_text_atomic(arguments.output, content)
+    except (AuditError, OSError, UnicodeError, ValueError) as exception:
+      parser.exit(1, f"Python runtime lock selection failed: {exception}\n")
+    return 0
   parser.add_argument("--root", required=True)
   parser.add_argument("--lock", action="append", required=True)
   parser.add_argument("--manifest", action="append", required=True)
   parser.add_argument("--license", required=True)
-  parser.add_argument("--platform", required=True)
-  parser.add_argument("--python-version", required=True)
-  parser.add_argument("--abi", required=True)
   parser.add_argument("--project-version", required=True)
   parser.add_argument("--sbom", required=True)
   arguments = parser.parse_args(argv)
@@ -745,7 +789,7 @@ def main(argv=None):
       arguments.project_version,
       arguments.manifest,
     )
-    _write_json_atomic(arguments.sbom, sbom)
+    _write_text_atomic(arguments.sbom, json.dumps(sbom, indent=2, sort_keys=True) + "\n")
   except (AuditError, OSError, UnicodeError, ValueError) as exception:
     parser.exit(1, f"Python dependency artifact audit failed: {exception}\n")
   print(
