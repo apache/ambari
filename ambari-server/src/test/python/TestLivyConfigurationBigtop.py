@@ -79,14 +79,33 @@ class TestLivyConfigurationContract(unittest.TestCase):
       "0.7.1-1", inherited_root.findtext("./services/service/version")
     )
 
-  def test_package_metadata_matches_bigtop_livy_artifacts(self):
-    root = ElementTree.parse(LIVY / "metainfo.xml").getroot()
-    os_packages = {
+  def _os_packages(self, service):
+    root = ElementTree.parse(service / "metainfo.xml").getroot()
+    return {
       node.findtext("osFamily"): [
         package.findtext("name") for package in node.findall("packages/package")
       ]
       for node in root.findall("./services/service/osSpecifics/osSpecific")
     }
+
+  def test_33_overlay_versions_livy_only_for_redhat(self):
+    packages = self._os_packages(LIVY_33)
+    inherited = self._os_packages(LIVY)
+    self.assertEqual(
+      [
+        "spark_${stack_version}-core",
+        "spark_${stack_version}-python",
+        "livy_${stack_version}",
+      ],
+      packages["redhat8,redhat9"],
+    )
+    self.assertEqual(
+      inherited["redhat8,redhat9,openeuler22"], packages["openeuler22"]
+    )
+    self.assertEqual(inherited["ubuntu22"], packages["ubuntu22"])
+
+  def test_package_metadata_matches_bigtop_livy_artifacts(self):
+    os_packages = self._os_packages(LIVY)
     self.assertEqual(
       ["spark_${stack_version}-core", "spark_${stack_version}-python", "livy"],
       os_packages["redhat8,redhat9,openeuler22"],
@@ -105,7 +124,7 @@ class TestLivyConfigurationContract(unittest.TestCase):
     server_packages = stack_packages["LIVY_SERVER"]
     self.assertEqual("livy-server", server_packages["STACK-SELECT-PACKAGE"])
     for package_scope in ("INSTALL", "PATCH", "STANDARD"):
-      self.assertEqual(["livy"], server_packages[package_scope])
+      self.assertEqual(["livy-server"], server_packages[package_scope])
 
   def test_metainfo_declares_only_configs_consumed_by_livy_scripts(self):
     root = ElementTree.parse(LIVY / "metainfo.xml").getroot()
