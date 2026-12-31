@@ -27,6 +27,12 @@
     <on-ambari-upgrade add="false" />
   </property>
   <property>
+    <name>hive.service.metrics.codahale.reporter.classes</name>
+    <value>org.apache.hadoop.hive.common.metrics.metrics2.JsonFileMetricsReporter,org.apache.hadoop.hive.common.metrics.metrics2.JmxMetricsReporter</value>
+    <description>Override the inherited class list, which takes precedence over the legacy reporter names. Hive 4 cannot initialize the unshaded Hadoop2 reporter.</description>
+    <on-ambari-upgrade add="false" />
+  </property>
+  <property>
     <name>hive.service.metrics.reporter</name>
     <value>JSON_FILE,JMX</value>
     <description>Retain JSON and JMX metrics without the incompatible unshaded Hadoop2 reporter.</description>
