@@ -1458,28 +1458,12 @@ class DefaultStackAdvisor(StackAdvisor):
       ),
     )
 
-    # Bound scheduler allocations to the selected NodeManager host.
+    # The incoming defaults may predate the current capacity recommendation.
     nodeManagerHost = self.getHostWithComponent("YARN", "NODEMANAGER", services, hosts)
     if nodeManagerHost is not None:
-      if (
-        "yarn-site" in services["configurations"]
-        and "yarn.nodemanager.resource.percentage-physical-cpu-limit"
-        in services["configurations"]["yarn-site"]["properties"]
-      ):
-        putYarnPropertyAttribute(
-          "yarn.scheduler.minimum-allocation-mb",
-          "maximum",
-          services["configurations"]["yarn-site"]["properties"][
-            "yarn.nodemanager.resource.memory-mb"
-          ],
-        )
-        putYarnPropertyAttribute(
-          "yarn.scheduler.maximum-allocation-mb",
-          "maximum",
-          services["configurations"]["yarn-site"]["properties"][
-            "yarn.nodemanager.resource.memory-mb"
-          ],
-        )
+      capacity = configurations["yarn-site"]["properties"]["yarn.nodemanager.resource.memory-mb"]
+      for key in ("yarn.scheduler.minimum-allocation-mb", "yarn.scheduler.maximum-allocation-mb"):
+        putYarnPropertyAttribute(key, "maximum", capacity)
 
   def getConfigurationClusterSummary(
     self, servicesList, hosts, components, services, cpu_only_mode=False
