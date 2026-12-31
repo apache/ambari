@@ -1050,7 +1050,10 @@ if atsv2_backend_enabled:
 yarn_user_hbase_permissions = "RWXCA"
 
 yarn_hbase_kinit_cmd = ""
-if security_enabled and atsv2_backend_enabled:
+# External HBase uses the timeline client identity but does not provision
+# the embedded master and region server identities in yarn-hbase-site.
+secure_embedded_hbase = security_enabled and atsv2_backend_enabled and not use_external_hbase
+if secure_embedded_hbase:
   yarn_hbase_jaas_file = os.path.join(yarn_hbase_conf_dir, "yarn_hbase_jaas.conf")
   yarn_hbase_master_jaas_file = os.path.join(
     yarn_hbase_conf_dir, "yarn_hbase_master_jaas.conf"
@@ -1105,6 +1108,8 @@ if security_enabled and atsv2_backend_enabled:
   yarn_ats_hbase_keytab = config["configurations"]["yarn-hbase-site"][
     "hbase.master.keytab.file"
   ]
+
+if security_enabled and atsv2_backend_enabled:
   yarn_ats_principal_name = config["configurations"]["yarn-env"][
     "yarn_ats_principal_name"
   ]
@@ -1269,7 +1274,7 @@ yarn_hbase_regionserver_opts = (
   f"-Xms{yarn_hbase_regionserver_heapsize} "
   f"-Xmx{yarn_hbase_regionserver_heapsize}"
 )
-if security_enabled and atsv2_backend_enabled:
+if secure_embedded_hbase:
   yarn_hbase_master_opts += (
     f" -Djava.security.auth.login.config={yarn_hbase_master_jaas_file}"
   )
@@ -1283,7 +1288,7 @@ schema_creator_command = " ".join(
   quote_bash_args(argument) for argument in yarn_hbase_schema_creator_args
 )
 launch_command = "sleep 10 && "
-if security_enabled and atsv2_backend_enabled:
+if secure_embedded_hbase:
   launch_command += (
     "export KRB5CCNAME=FILE:$PWD/krb5cc-hbaseclient && "
     "trap 'rm -f -- \"$PWD/krb5cc-hbaseclient\"' EXIT && "
@@ -1292,10 +1297,10 @@ launch_command += (
   "export HBASE_CLASSPATH_PREFIX=$HADOOP_HOME/share/hadoop/yarn/"
   "timelineservice/* && "
 )
-if security_enabled and atsv2_backend_enabled:
+if secure_embedded_hbase:
   launch_command += f"{yarn_hbase_kinit_cmd} && "
 launch_command += f'"$HBASE_HOME/bin/hbase" {schema_creator_command}'
-if security_enabled and atsv2_backend_enabled:
+if secure_embedded_hbase:
   launch_command += (
     f" && {yarn_hbase_kinit_cmd} && "
     f'"$HBASE_HOME/bin/hbase" shell '
@@ -1304,7 +1309,7 @@ if security_enabled and atsv2_backend_enabled:
   )
 launch_command += " && exec sleep infinity"
 yarn_hbase_client_launch_command_json = json.dumps(launch_command)
-if security_enabled and atsv2_backend_enabled:
+if secure_embedded_hbase:
   yarn_ats_hbase_principal_json = json.dumps(str(yarn_ats_hbase_principal_name))
   yarn_ats_hbase_keytab_uri_json = json.dumps(
     local_file_uri(
