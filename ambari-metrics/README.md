@@ -15,7 +15,7 @@
    limitations under the License.
 -->
 
-# Ambari Metrics RPM
+# Ambari Metrics packages
 
 This module packages the default metrics storage provider distributed with
 Ambari. It does not compile VictoriaMetrics. The build downloads the official
@@ -28,6 +28,17 @@ The module is excluded from normal development builds. Build the RPM explicitly:
 mvn -Pmetrics-rpm -pl ambari-metrics \
   -Dbuild.os_arch=x86_64 package
 ```
+
+To build the Ubuntu amd64 DEB independently of the RPM reactor, run:
+
+```bash
+mvn -f ambari-metrics/pom.xml -Dbuild.os_arch=amd64 \
+  -Dambari.deb.architecture=amd64 generate-resources jdeb:jdeb
+```
+
+Both formats use the same verified provider staging directory. Validate the
+DEB with `python3 ambari-metrics/src/test/verify_deb.py PATH_TO_DEB` before
+installing it. Reinstallation must retain the service identity and data.
 
 Supported RPM architectures are `x86_64` and `aarch64`. The release URL and
 cache directory can be overridden for release mirrors or offline builds:
