@@ -1458,28 +1458,12 @@ class DefaultStackAdvisor(StackAdvisor):
       ),
     )
 
-    # Bound scheduler allocations to the selected NodeManager host.
+    # The incoming defaults may predate the current capacity recommendation.
     nodeManagerHost = self.getHostWithComponent("YARN", "NODEMANAGER", services, hosts)
     if nodeManagerHost is not None:
-      if (
-        "yarn-site" in services["configurations"]
-        and "yarn.nodemanager.resource.percentage-physical-cpu-limit"
-        in services["configurations"]["yarn-site"]["properties"]
-      ):
-        putYarnPropertyAttribute(
-          "yarn.scheduler.minimum-allocation-mb",
-          "maximum",
-          services["configurations"]["yarn-site"]["properties"][
-            "yarn.nodemanager.resource.memory-mb"
-          ],
-        )
-        putYarnPropertyAttribute(
-          "yarn.scheduler.maximum-allocation-mb",
-          "maximum",
-          services["configurations"]["yarn-site"]["properties"][
-            "yarn.nodemanager.resource.memory-mb"
-          ],
-        )
+      capacity = configurations["yarn-site"]["properties"]["yarn.nodemanager.resource.memory-mb"]
+      for key in ("yarn.scheduler.minimum-allocation-mb", "yarn.scheduler.maximum-allocation-mb"):
+        putYarnPropertyAttribute(key, "maximum", capacity)
 
   def getConfigurationClusterSummary(
     self, servicesList, hosts, components, services, cpu_only_mode=False
@@ -2253,8 +2237,57 @@ class DefaultStackAdvisor(StackAdvisor):
         serviceAdvisor.getServiceConfigurationRecommendationsForKerberos(
           configurations, clusterSummary, services, hosts
         )
+      if stackName == "BIGTOP":
+        self._exclude_general_proxy_defaults(configurations, services)
 
     return recommendations
+
+  @staticmethod
+  def _exclude_general_proxy_defaults(recommendations, services):
+    """A security transition is not a new installation of HDFS, ATS or KMS."""
+    current = services.get("configurations", {})
+
+    def properties(site):
+      return current.get(site, {}).get("properties", {})
+
+    def exclude(site, prefix, user, suffixes, wildcard_only=False):
+      if not isinstance(user, str) or not user.strip() or "*" in user:
+        return
+      proposed = recommendations.get(site, {})
+      for suffix in suffixes:
+        name = f"{prefix}.{user}.{suffix}"
+        # Remove only the fallback recommendation, never a persisted value.
+        # The current value may have been tightened since Kerberos was enabled.
+        suggested = proposed.get("properties", {})
+        if not wildcard_only or suggested.get(name) == "*":
+          suggested.pop(name, None)
+        if name in properties(site):
+          attributes = proposed.get("property_attributes", {}).get(name, {})
+          attributes.pop("delete", None)
+
+    security = properties("cluster-env").get("security_enabled")
+    if not isinstance(security, str) or security.lower() not in ("true", "false"):
+      return
+    proxy = "hadoop.proxyuser"
+    hosts_groups = ("hosts", "groups")
+    exclude("core-site", proxy, properties("hadoop-env").get("hdfs_user"), hosts_groups)
+    exclude("core-site", proxy, properties("kms-env").get("kms_user"), ("groups",))
+    local_user = services.get("ambari-server-properties", {}).get("ambari-server.user")
+    exclude("core-site", proxy, local_user, hosts_groups)
+    exclude(
+      "yarn-site", "yarn.timeline-service.http-authentication.proxyuser",
+      local_user, hosts_groups
+    )
+    # An authentication change is not permission to impersonate arbitrary
+    # KMS users. Keep scoped rules, including grants made before the switch.
+    if "kms-site" in current:
+      kms = "hadoop.kms.proxyuser"
+      exclude("kms-site", kms, properties("yarn-env").get("yarn_user"),
+              ("hosts", "users", "groups"), wildcard_only=True)
+      principal = properties("cluster-env").get("ambari_principal_name")
+      secure_user = principal.partition("@")[0] if isinstance(principal, str) else None
+      for user in (local_user, secure_user):
+        exclude("kms-site", kms, user, ("hosts", "users"), wildcard_only=True)
 
   def getServiceConfigurationRecommender(self, service):
     return self.getServiceConfigurationRecommenderDict().get(service, None)
@@ -3330,6 +3363,16 @@ class DefaultStackAdvisor(StackAdvisor):
     HOSTS_PROPERTY = "propertyHosts"
     GROUPS_PROPERTY = "propertyGroups"
 
+    def livy_proxy(service):
+      return (
+        "livy-env",
+        "livy_user",
+        {HOSTS_PROPERTY: ["LIVY_SERVER"], GROUPS_PROPERTY: ALL_WILDCARD},
+        lambda services, hosts: bool(
+          self.getHostsWithComponent(service, "LIVY_SERVER", services, hosts)
+        ),
+      )
+
     return {
       "HDFS": [
         (
@@ -3378,13 +3421,9 @@ class DefaultStackAdvisor(StackAdvisor):
           {HOSTS_PROPERTY: ALL_WILDCARD, GROUPS_PROPERTY: ALL_WILDCARD},
         )
       ],
-      "SPARK": [
-        (
-          "livy-env",
-          "livy_user",
-          {HOSTS_PROPERTY: ALL_WILDCARD, GROUPS_PROPERTY: ALL_WILDCARD},
-        )
-      ],
+      # A Spark installation does not imply that any host may proxy Livy.
+      "SPARK": [livy_proxy("SPARK")],
+      "LIVY": [livy_proxy("LIVY")],
       "SPARK2": [
         (
           "livy2-env",
@@ -3418,6 +3457,24 @@ class DefaultStackAdvisor(StackAdvisor):
           None,
         )
         if user:
+          # A partial Livy policy is intentional. In particular, adding a
+          # wildcard group to an explicit users list widens impersonation.
+          if userNameConfig == "livy-env" and any(
+            f"hadoop.proxyuser.{user}.{suffix}" in source.get("core-site", {}).get("properties", {})
+            for source in (services.get("configurations", {}), configurations)
+            for suffix in ("users", "hosts", "groups")
+          ):
+            continue
+          # HiveServer2 and WebHCat can run as the same account on different
+          # hosts. Combine explicit selectors, not the resulting permissions.
+          if user in usersComponents:
+            previous = usersComponents[user][2].get("propertyHosts")
+            current = hostSelectorMap.get("propertyHosts")
+            if isinstance(previous, (list, tuple)) and isinstance(current, (list, tuple)):
+              hostSelectorMap = {
+                **hostSelectorMap,
+                "propertyHosts": [*previous, *current],
+              }
           usersComponents[user] = (userNameConfig, userNameProperty, hostSelectorMap)
 
       for user, (
@@ -3509,7 +3566,7 @@ class DefaultStackAdvisor(StackAdvisor):
       userOldValue = self.getOldValue(
         services, user_properties["config"], user_properties["propertyName"]
       )
-      if userOldValue is not None and userOldValue != user_name:
+      if userOldValue is not None and userOldValue not in users:
         putCoreSitePropertyAttribute(
           f"hadoop.proxyuser.{userOldValue}.hosts", "delete", "true"
         )
