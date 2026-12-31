@@ -24,8 +24,10 @@ import { filter, find } from "lodash";
 import { getStepData } from "../../../../Utils/Utility";
 import useKDCSessionState from "../../../../hooks/useKDCSessionState";
 import ConfirmationModal from "../../../../components/ConfirmationModal";
+import { AppContext } from "../../../../store/context";
 
 function Step8() {
+  const { services } = useContext(AppContext);
   const {
     state,
     flushStateToDb,
@@ -33,6 +35,12 @@ function Step8() {
     stepWizardUtilities: { currentStep, handleNextImperitive, jumpToStep },
   } = useContext(EnableHighAvailibilityContext);
   const [isNextEnabled] = useState(true);
+  const nameserviceId = getStepData(
+    state,
+    "GET_STARTED",
+    "nameserviceId",
+    "enableHighAvailibilitySteps",
+  );
   const [namenodeHost, setNamenodeHost] = useState("");
   const [additionalNamenodeHost, setAdditionalNamenodeHost] = useState("");
   const [showCompletionConfirmation, setShowCompletionConfirmation] =
@@ -96,8 +104,18 @@ function Step8() {
       />
       <div>
         <div className="step-title">
-          Manual Steps Required: Create Checkpoint on NameNode
+          Manual Steps Required: Initialize NameNode HA Metadata
         </div>
+        {nameserviceId && services.some(
+          (service) => service?.ServiceInfo?.service_name === "HIVE",
+        ) && (
+          <Alert variant="warning" className="mt-2">
+            Before Hive restarts, check the Hive metastore for locations that
+            still point to the old NameNode. Migrate only those locations to{" "}
+            <code>hdfs://{nameserviceId}</code> and verify the catalog separately.
+            Leave locations on other filesystems unchanged.
+          </Alert>
+        )}
         <Card className="mt-4">
           <Card.Body>
             <ListGroup>

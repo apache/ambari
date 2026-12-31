@@ -54,6 +54,9 @@ function Step1() {
   const isHawqInstalled = services.some(
     (service: any) => service?.ServiceInfo?.service_name === "HAWQ",
   );
+  const isHiveInstalled = services.some(
+    (service) => service?.ServiceInfo?.service_name === "HIVE",
+  );
   useEffect(() => {
     const savedData = getStepData(
       state,
@@ -111,7 +114,15 @@ function Step1() {
         </b>
       </p>
       <Alert className="mt-2" variant="warning">
-        If you have HBase running, please exit this wizard and stop HBase first
+        If you have HBase running, please exit this wizard and stop HBase first.
+        {isHiveInstalled && (
+          <div className="mt-2">
+            Back up the Hive metastore before enabling HA. The wizard does not
+            rewrite catalog, database, table, and partition locations. Plan to
+            migrate locations that point to the current NameNode to the HDFS
+            nameservice. Hive can fail to start if that host becomes the standby.
+          </div>
+        )}
         {isHawqInstalled ? (
           <div className="mt-2">
             HAWQ filespace must be updated manually after NameNode HA is enabled.
@@ -126,7 +137,7 @@ function Step1() {
             </Col>
             <Col md={4}>
               <OverlayTrigger
-                trigger="hover"
+                trigger={["hover", "focus"]}
                 key="learn more"
                 placement="right"
                 overlay={
@@ -136,7 +147,7 @@ function Step1() {
                       This will be the ID for the NameNode HA cluster. For
                       example, if you set Nameservice ID to{" "}
                       <strong className="bolder">mycluster</strong>, the logical
-                      URI for HDFS will be hdfs:://mycluster
+                      URI for HDFS will be hdfs://mycluster.
                     </Popover.Body>
                   </Popover>
                 }

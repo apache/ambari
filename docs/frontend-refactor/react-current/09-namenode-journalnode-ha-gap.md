@@ -93,6 +93,7 @@ Classic automatic rollback and Disable NNHA remain explicitly out of scope becau
 | --- | --- | --- |
 | NNHA-STEP1-001 | `MATCH` | ID validation, restored input, configured HDFS user, downstream invalidation, and awaited save are implemented. |
 | NNHA-STEP1-002 | `MATCH` | HBase warning is informational. |
+| NNHA-HIVE-LOCATIONS | `EXTENDED` | Unlike Ember, React warns Hive clusters before cutover and shows the saved logical authority at metadata initialization. The wizard does not rewrite external metastore rows. Physical locations can fail after the old NameNode becomes standby. The check is informational and does not change the API payload. See `nameNode/Step1.test.tsx`. |
 | NNHA-STEP1-003 | `MATCH` | HAWQ installations display the Classic filespace warning at entry and completion. |
 | NNHA-STEP2-001 | `MATCH` | One additional NN and at least three JNs are seeded through Advisor; readiness and complete assignment validity gate Next. |
 | NNHA-STEP2-002 | `MATCH` | Duplicate/empty/invalid NN or JN assignment keeps Next disabled. |
